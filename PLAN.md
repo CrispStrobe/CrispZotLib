@@ -191,3 +191,40 @@ The 8.7/8.8 handoff fixes were verified only through the pure functions; the act
 
 - Zotero local API: `http://127.0.0.1:23119/api/users/0/…` (enable: Settings → Advanced → "Allow other applications on this computer to communicate with Zotero").
 - Z39.50: **not usable from the plugin** (sandboxed JS = HTTPS only, no raw TCP/port 210). Use SRU successors (K10plus, swisscovery, Alma zones). Python repos _could_ use Z39.50 via yaz/PyZ3950 but SRU is preferred.
+
+## Open handover — Endpoint health red (2026-11-29)
+
+The weekly **Endpoint health** workflow (`.github/workflows/endpoint-health.yml`,
+Mondays 05:17 UTC, runs `test/live/endpointHealth.test.ts`) has been red since
+2026-11-27 for two independent reasons. CI on `main` is green; only this live probe fails.
+
+Already done (commit `da819a9`): transient 423/429/503 answers are retried
+three times (5 s, 15 s pauses, Retry-After capped at 30 s), 423 on a runner
+skips like 429, and the SRU fetch timeout is 30 s. Do not add more retries.
+
+### Task 1 — IxTheo proof-of-work canary (external outage, no code change)
+
+- Symptom: `IxTheo proof-of-work canary (live) > solves the PoW wall and a
+  search returns result markers` fails with `fetch failed`.
+- Cause: ixtheo.de, relbib.de and krimdok (University of Tübingen,
+  134.2.5.110/.111) are down; the route dies at the university edge router.
+  The operators announced the outage themselves on 2026-11-27.
+- Next step: check `curl -sI https://ixtheo.de/` (expect HTTP 200). Once it
+  answers, dispatch the workflow (`gh workflow run endpoint-health.yml`) and
+  confirm the canary passes. If it still fails while the site is up, the PoW
+  wall changed: compare the live challenge page with the solver in the test.
+- Do not skip or delete the canary because of the outage.
+
+### Task 2 — KITopen OAI fails only on GitHub runners
+
+- Symptom: `OAI-PMH endpoint health (live) > kitopen: Identify answers and
+  default metadata prefix is offered` fails with `fetch failed` on the runner.
+  The same Identify request answers HTTP 200 from a desktop and from a
+  data-centre VPS (checked 2026-11-27 and 2026-11-29).
+- Next step: read the next scheduled run. If KITopen fails there again, add a
+  runner-only skip for it, mirroring the existing SRU one:
+  `CLOUD_BLOCKED_SRU` + `ON_RUNNER` + `it.skipIf(...)` near the top of
+  `test/live/endpointHealth.test.ts`. Add a `CLOUD_BLOCKED_OAI` set
+  (`["kitopen"]`) used the same way in the OAI block, with a comment giving the
+  date and the reason ("blocks GitHub runner addresses; works elsewhere").
+  If it passes, do nothing.
