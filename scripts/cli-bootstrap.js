@@ -52,6 +52,8 @@ async function execute(api, request) {
     }
     case "resolve":
       return { records: [await api.resolveIdentifier(request.identifier)] };
+    case "collections":
+    case "create-collection":
     case "list":
     case "import":
     case "smoke":
@@ -59,6 +61,31 @@ async function execute(api, request) {
     default:
       throw new Error("Unsupported command");
   }
+  const libraryID = Zotero.Libraries.userLibraryID;
+  const describe = (c) => ({
+    key: c.key,
+    name: c.name,
+    parent: c.parentKey || null,
+  });
+  if (request.command === "collections") {
+    return {
+      collections: Zotero.Collections.getByLibrary(libraryID, true)
+        .filter((c) => !c.deleted)
+        .map(describe),
+    };
+  }
+  if (request.command === "create-collection") {
+    const created = new Zotero.Collection();
+    created.libraryID = libraryID;
+    created.name = request.name;
+    await created.saveTx();
+    return { collection: describe(created) };
+  }
+  const collection = request.collection
+    ? Zotero.Collections.getByLibraryAndKey(libraryID, request.collection)
+    : undefined;
+  if (request.collection && (!collection || collection.deleted))
+    throw new Error("Unknown collection key: " + request.collection);
   const doc = Zotero.getMainWindow().document;
   const views = [...doc.querySelectorAll("library-view")];
   const buttons = views.map(
@@ -70,6 +97,7 @@ async function execute(api, request) {
   if (request.command === "list") {
     const query = request.query.trim().toLowerCase();
     const records = existing
+      .filter((item) => !collection || item.inCollection(collection.id))
       .sort((a, b) => a.id - b.id)
       .map((item) => item.toJSON())
       .filter((record) =>
@@ -85,31 +113,36 @@ async function execute(api, request) {
     return { records, total: records.length };
   }
   const before = new Set(existing.map((item) => item.id));
-  const skipped = [];
-  if (request.deduplicate) {
-    const seen = new Set(
-      existing.map((item) => api.importIdentity(item.toJSON())).filter(Boolean),
-    );
-    request.records = request.records.filter((record) => {
-      const key = api.importIdentity(record);
-      if (!key) return true;
-      if (seen.has(key)) {
-        skipped.push({ title: record.title, identifier: key });
-        return false;
-      }
-      seen.add(key);
-      return true;
-    });
-  }
-  const saved = request.records.length
-    ? await api.importRecords(request.records)
+  const {
+    records: pending,
+    skipped,
+    review,
+  } = request.deduplicate
+    ? api.planImports(
+        existing.map((item) => item.toJSON()),
+        request.records,
+      )
+    : { records: request.records, skipped: [], review: [] };
+  if (request.dryRun)
+    return {
+      saved: 0,
+      wouldImport: pending.length,
+      skipped,
+      review,
+      collection: request.collection ?? null,
+    };
+  const saved = pending.length
+    ? await api.importRecords(
+        pending,
+        collection ? { libraryID, collection } : undefined,
+      )
     : 0;
   const added = (await items()).filter(
     (item) => item.isRegularItem() && !before.has(item.id),
   );
-  if (added.length !== request.records.length || saved !== added.length)
+  if (added.length !== pending.length || saved !== added.length)
     throw new Error(
-      `Imported ${saved} of ${request.records.length} records, read back ${added.length}`,
+      `Imported ${saved} of ${pending.length} records, read back ${added.length}`,
     );
   const records = added
     .sort((a, b) => a.id - b.id)
@@ -138,5 +171,5 @@ async function execute(api, request) {
     )
       throw new Error("Unexpected saved metadata: " + JSON.stringify(book));
   }
-  return { buttons, saved, skipped, records };
+  return { buttons, saved, skipped, review, records };
 }

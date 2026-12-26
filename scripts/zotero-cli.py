@@ -213,9 +213,19 @@ def main():
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
     )
-    commands.add_parser(
+    commands.add_parser("collections")
+    commands.add_parser("create-collection").add_argument("name")
+    importer = commands.add_parser(
         "import", help="Import catalog records and return Zotero JSON"
-    ).add_argument("file")
+    )
+    importer.add_argument("file")
+    importer.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report duplicates and title matches without saving items",
+    )
+    for cmd in (listing, importer):
+        cmd.add_argument("--collection", help="Stable Zotero collection key")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("identifier")
     search = commands.add_parser("search")
@@ -239,11 +249,30 @@ def main():
     search.add_argument("--start", type=int, default=1)
     args = parser.parse_args()
     request = {"command": args.command}
-    if args.library and args.command not in ("import", "list"):
-        parser.error("--library is only valid for import and list")
-    if args.command == "list":
-        if not args.library:
-            parser.error("list requires --library")
+    if args.library and args.command not in (
+        "import",
+        "list",
+        "collections",
+        "create-collection",
+    ):
+        parser.error("--library is only valid for library commands")
+    if (
+        args.command in ("list", "collections", "create-collection")
+        and not args.library
+    ):
+        parser.error("This command requires --library")
+    if getattr(args, "collection", None) is not None:
+        key = args.collection.strip().upper()
+        if not args.library or not key:
+            parser.error("--collection requires --library and a non-empty key")
+        request["collection"] = key
+    if args.command == "create-collection":
+        request["name"] = args.name.strip()
+        if not request["name"]:
+            parser.error("A collection name is required")
+    elif args.command == "collections":
+        pass
+    elif args.command == "list":
         request["query"] = args.query
     elif args.command == "smoke":
         request["records"] = json.loads(
@@ -257,6 +286,7 @@ def main():
         )
         request["records"] = import_records(raw)
         request["deduplicate"] = bool(args.library)
+        request["dryRun"] = args.dry_run
     elif args.command == "resolve":
         request["identifier"] = args.identifier
     else:
@@ -292,7 +322,11 @@ def main():
             )
     if getattr(args, "format", "json") != "json":
         request["format"] = args.format
-    with managed_library(args.library, args.command == "import") as directory:
+    with managed_library(
+        args.library,
+        args.command == "create-collection"
+        or (args.command == "import" and not args.dry_run and not args.collection),
+    ) as directory:
         data = launch(
             args.zotero, args.xpi, request, args.timeout, args.verbose, directory
         )

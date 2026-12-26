@@ -1,4 +1,9 @@
-import { chooseTarget, importTargets, ImportCancelled } from "./importTarget";
+import {
+  type ImportTarget,
+  chooseTarget,
+  importTargets,
+  ImportCancelled,
+} from "./importTarget";
 // src/modules/librarySearch/integration.ts
 // Updated layout for results dialog
 
@@ -558,7 +563,10 @@ export class LibrarySearchIntegration {
   }
 
   // --- importToZotero function remains the same ---
-  static async importToZotero(records: BiblioRecord[]): Promise<number> {
+  static async importToZotero(
+    records: BiblioRecord[],
+    destination?: ImportTarget,
+  ): Promise<number> {
     if (!records || records.length === 0) {
       console.error("No records to import");
       return 0;
@@ -664,12 +672,14 @@ export class LibrarySearchIntegration {
     // Use Zotero API to create items
     try {
       const activePane = Zotero.getActiveZoteroPane();
-      if (!activePane) {
+      if (!activePane && !destination) {
         throw new Error("Could not get active Zotero pane.");
       }
-      const { collection, libraryID } = chooseTarget(
-        importTargets(activePane, Zotero.Libraries.userLibraryID),
-      );
+      const { collection, libraryID } =
+        destination ??
+        chooseTarget(
+          importTargets(activePane!, Zotero.Libraries.userLibraryID),
+        );
       const library = Zotero.Libraries.get(libraryID);
       if (!library || library.editable === false) {
         throw new Error("The selected library is read-only.");
@@ -797,7 +807,7 @@ export class LibrarySearchIntegration {
           "warn",
         );
       }
-      if (createdItems.length > 0 && activePane) {
+      if (createdItems.length > 0 && activePane && !destination) {
         try {
           await activePane.selectItems(
             createdItems.map((item) => item.id as number),

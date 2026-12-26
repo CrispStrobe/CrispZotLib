@@ -43,6 +43,39 @@ class RealZotero(unittest.TestCase):
             self.assertEqual(found["total"], 1)
             self.assertEqual(found["records"][0]["key"], first["records"][0]["key"])
 
+    def test_collection_preview_and_readback(self):
+        with tempfile.TemporaryDirectory() as work:
+            args = ["--library", str(Path(work) / "library")]
+            collection = json.loads(cli(*args, "create-collection", "Sermons"))[
+                "collection"
+            ]
+            self.assertIn(
+                collection, json.loads(cli(*args, "collections"))["collections"]
+            )
+            target = ["--collection", collection["key"]]
+            source = Path(work) / "input.json"
+            source.write_text(
+                json.dumps(
+                    [
+                        {"title": "Selected sermons", "doi": "10.1234/sermon"},
+                        {"title": "Selected sermons", "doi": "10.1234/other"},
+                        {"title": "Duplicate", "doi": "10.1234/SERMON"},
+                    ]
+                )
+            )
+            batch = [*args, "import", str(source), *target]
+            preview = json.loads(cli(*batch, "--dry-run"))
+            self.assertEqual(preview["wouldImport"], 2)
+            self.assertEqual(preview["review"][0]["row"], 2)
+            self.assertEqual(len(preview["skipped"]), 1)
+            saved = json.loads(cli(*batch))
+            self.assertEqual(saved["saved"], 2)
+            self.assertEqual(saved["review"], preview["review"])
+            found = json.loads(cli(*args, "list", *target))
+            self.assertEqual(found["total"], 2)
+            for record in found["records"]:
+                self.assertIn(collection["key"], record["collections"])
+
     def test_marc_to_bibtex(self):
         bib = cli(
             "search",

@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { importIdentity } from "../src/modules/librarySearch/importIdentity";
+import {
+  importIdentity,
+  planImports,
+} from "../src/modules/librarySearch/importIdentity";
 
 it("matches DOI aliases between catalog input and saved items", () => {
   expect(importIdentity({ doi: " https://doi.org/10.1000/aBc " })).toBe(
@@ -21,4 +24,24 @@ it.each([
   { doi: "unverified" },
 ])("does not collapse ambiguous records %j", (record) => {
   expect(importIdentity(record)).toBeNull();
+});
+
+it("reports matches by item key or one-based input row without merging title matches", () => {
+  const incoming = [
+    { title: "Another edition", doi: "10.1234/abc" },
+    { title: " Cafe\u0301  Latin ", doi: "10.1234/b" },
+    { title: "Translation", doi: "10.1234/B" },
+    { title: "Same title" },
+    { title: "same title" },
+  ] as Parameters<typeof planImports>[1];
+  const plan = planImports(
+    [{ key: "K123", title: "Café Latin", DOI: "10.1234/ABC" }],
+    incoming,
+  );
+  expect(plan.records).toEqual([incoming[1], incoming[3], incoming[4]]);
+  expect(plan.skipped.map((s) => s.match)).toEqual(["K123", "input:2"]);
+  expect(plan.review.map((s) => [s.row, s.match])).toEqual([
+    [2, "K123"],
+    [5, "input:4"],
+  ]);
 });

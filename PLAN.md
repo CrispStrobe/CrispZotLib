@@ -20,9 +20,10 @@ Repos (siblings under `~/code`):
 
 - [x] CLI-1 — Merge #48, #49 and CrispLibCat #2. Keep the shared JSON record contract. Run Zotero 11 in a fresh profile by default.
 - [x] CLI-2 — Add a dedicated persistent library, exclusive access, duplicate checks and local search. Verify imports across separate Zotero processes using CrispLibCat JSON.
-- [ ] CLI-3 — Add collection selection by stable key and a dry-run report for ambiguous matches. Never write directly to desktop SQLite.
+- [x] CLI-3 — Add collection selection by stable key and a dry-run report for ambiguous matches. Never write directly to desktop SQLite.
 - [ ] CLI-4 — Verify direct DNB retrieval on a network trusted by Zotero and rerun the live endpoint suite for #37. Keep full desktop and live tests opt-in.
 - [ ] CLI-5 — Compare attachment handling and linked-file portability before allowing managed-library export with files.
+- [ ] CLI-6 — Offer an explicit option to add existing DOI matches to another collection after preview. Keep the default import non-mutating for duplicates.
 
 ## Phase 0 — Baseline (DONE)
 

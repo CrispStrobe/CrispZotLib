@@ -146,6 +146,28 @@ XML replay substitutes the catalogue response. Zotero itself can still make
 background requests. Use `--verbose` before the command for diagnostics.
 Logs may contain full records and search terms.
 
+### Collections and import previews
+
+Use the key returned by `create-collection` or `collections`. Keys distinguish
+collections that share a name. The following example uses a shell variable.
+
+```sh
+zlib() { python3 scripts/zotero-cli.py --library ./research "$@"; }
+key=$(zlib create-collection "Medieval sermons" | python3 -c 'import json,sys; print(json.load(sys.stdin)["collection"]["key"])')
+zlib collections
+zlib import books.json --collection "$key" --dry-run
+zlib import books.json --collection "$key"
+zlib list --collection "$key"
+```
+
+A preview saves no items. It reports `wouldImport`, `skipped` for identifier
+duplicates, and `review` for matching titles after Unicode normalization,
+case folding to lowercase and whitespace cleanup. Title matches remain eligible
+for import. A match refers to an existing Zotero key or a one-based input row
+such as `input:2`. Duplicate checks cover the whole managed library. Existing
+items are left in their current collections. Unknown keys fail the command.
+A preview with `--library` requires an existing managed library.
+
 Run `python3 test/live/zotero_cli_test.py -v` for database and capture tests.
 Set `LIVE_PROBE=1` to also query DNB directly. These tests are separate from CI.
 

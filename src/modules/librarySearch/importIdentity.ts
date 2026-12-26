@@ -29,3 +29,39 @@ export function importIdentity(
     return "isbn:" + isbn.slice(0, 12);
   return null;
 }
+
+type Candidate = Parameters<typeof importIdentity>[0] & { key?: string };
+function titleKey(title: string | undefined) {
+  return title?.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Preview and execution use the same decisions. Titles are advisory only. */
+export function planImports(existing: Candidate[], incoming: BiblioRecord[]) {
+  const identities = new Map<string, string>();
+  const titles = new Map<string, string>();
+  const remember = (item: Candidate, ref: string) => {
+    const id = importIdentity(item),
+      title = titleKey(item.title);
+    if (id && !identities.has(id)) identities.set(id, ref);
+    if (title && !titles.has(title)) titles.set(title, ref);
+  };
+  existing.forEach((item, i) =>
+    remember(item, item.key ?? "existing:" + (i + 1)),
+  );
+  const records: BiblioRecord[] = [];
+  const skipped: { title: string; identifier: string; match: string }[] = [];
+  const review: { title: string; match: string; row: number }[] = [];
+  incoming.forEach((record, i) => {
+    const identifier = importIdentity(record);
+    const title = record.title;
+    if (identifier && identities.has(identifier)) {
+      skipped.push({ title, identifier, match: identities.get(identifier)! });
+      return;
+    }
+    const match = titles.get(titleKey(title) ?? "");
+    if (match) review.push({ title, match, row: i + 1 });
+    records.push(record);
+    remember(record, "input:" + (i + 1));
+  });
+  return { records, skipped, review };
+}
