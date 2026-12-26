@@ -1,4 +1,5 @@
 // src/index.ts
+import { importIdentity } from "./modules/librarySearch/importIdentity";
 import { ensureEnvironment } from "./polyfills";
 import { BasicTool } from "zotero-plugin-toolkit";
 import {
@@ -45,6 +46,7 @@ defineGlobal("ztoolkit", () => _globalThis.addon.data.ztoolkit);
 if (!(Zotero as any)[config.addonInstance]) {
   (Zotero as any)[config.addonInstance] = {
     search: LibrarySearchIntegration.executeSearch,
+    importIdentity,
     importRecords: LibrarySearchIntegration.importToZotero,
     resolveIdentifier,
     formatRecordBibtex,

@@ -28,6 +28,7 @@ jobs:
       - run: npm ci
       - run: npm run lint:check
       - run: npm run test:coverage
+      - run: python3 test/managed_library_test.py
       - name: Build and verify XPI
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
