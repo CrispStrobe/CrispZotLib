@@ -7,3 +7,5 @@ prefs-browse = 浏览...
 prefs-table-setting = 设置
 prefs-table-value = 值
 prefs-help = { $name } 版本 { $version } { $time }
+prefs-debug =
+    .label = 为新搜索启用调试模式

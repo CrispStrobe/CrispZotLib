@@ -39,10 +39,15 @@ async function startup({ id, version, resourceURI, rootURI }, reason) {
   ctx._globalThis = ctx;
 
   // 5. Load the compiled bundle into that sandbox
-  Services.scriptloader.loadSubScript(
-    `${rootURI}/content/scripts/__addonRef__.js`,
-    ctx,
-  );
+  const script = rootURI + "content/scripts/__addonRef__.js";
+  if (Services.scriptloader.loadSubScriptWithOptions) {
+    Services.scriptloader.loadSubScriptWithOptions(script, {
+      target: ctx,
+      allowUnsafeURL: true,
+    });
+  } else {
+    Services.scriptloader.loadSubScript(script, ctx);
+  }
 
   // 6. Finally, kick off our TS hooks
   Zotero.__addonInstance__.hooks.onStartup();
@@ -54,6 +59,14 @@ async function onMainWindowLoad({ window }, reason) {
 
 async function onMainWindowUnload({ window }, reason) {
   Zotero.__addonInstance__?.hooks.onMainWindowUnload(window);
+}
+
+function onLibraryViewLoad({ libraryView }) {
+  Zotero.__addonInstance__?.hooks.onLibraryViewLoad(libraryView);
+}
+
+function onLibraryViewUnload({ libraryView }) {
+  Zotero.__addonInstance__?.hooks.onLibraryViewUnload(libraryView);
 }
 
 function shutdown({ id, version, resourceURI, rootURI }, reason) {
@@ -72,9 +85,6 @@ function shutdown({ id, version, resourceURI, rootURI }, reason) {
   Components.classes["@mozilla.org/intl/stringbundle;1"]
     .getService(Components.interfaces.nsIStringBundleService)
     .flushBundles();
-
-  // Unload our script
-  Cu.unload(`${rootURI}/content/scripts/__addonRef__.js`);
 
   if (chromeHandle) {
     chromeHandle.destruct();

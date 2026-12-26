@@ -129,7 +129,7 @@ export function getResourceAttribute(element: Element): string | null {
 // BnF and GND — append to a creator name after a period, e.g.
 // "Tornatore, Giuseppe (1956-....). Réalisateur". Kept explicit so ordinary
 // period-bearing names ("Smith, J. R.") are never truncated. Must stay in sync
-// with clean_person_name in CrispLib/sru_library.py + citer/lib/sru_client.py
+// with clean_person_name in CrispLibCat/sru_library.py + citer/lib/sru_client.py
 // (enforced by the parser-parity golden).
 const RELATOR_WORDS =
   "Auteur|[ÉE]diteur|Traducteur|Pr[ée]facier|Postfacier|Collaborateur|" +

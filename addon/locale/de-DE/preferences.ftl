@@ -6,3 +6,5 @@ prefs-browse = Durchsuchen...
 prefs-help = {$name} {$version}, erstellt {$time}
 prefs-table-setting = Einstellung
 prefs-table-value = Wert
+prefs-debug =
+    .label = Debug-Modus für neue Suchfenster aktivieren

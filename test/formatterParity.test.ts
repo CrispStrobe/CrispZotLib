@@ -1,16 +1,16 @@
 // Cross-language golden-file parity harness (PLAN 7.1).
 //
 // The fixture records + goldens in test/fixtures/parity/ are the CANONICAL
-// contract for BibTeX/RIS formatter output, shared byte-for-byte with CrispLib
+// contract for BibTeX/RIS formatter output, shared byte-for-byte with CrispLibCat
 // (which asserts the same goldens from Python in test_formatter_parity.py).
 // A failure here means the TS formatters diverged from the agreed output; a
 // failure over there means Python diverged. Fix the formatter — or, for an
 // intentional output change, regenerate the goldens and sync them:
 //
 //   UPDATE_GOLDENS=1 npx vitest run test/formatterParity.test.ts
-//   scripts/sync-endpoints.sh   # copies fixtures+goldens to CrispLib
+//   scripts/sync-endpoints.sh   # copies fixtures+goldens to CrispLibCat
 //
-// then make CrispLib's formatters match and verify with pytest there.
+// then make CrispLibCat's formatters match and verify with pytest there.
 
 import { describe, expect, it } from "vitest";
 import { readFileSync, writeFileSync } from "fs";
@@ -49,7 +49,7 @@ if (process.env.UPDATE_GOLDENS) {
   writeFileSync(join(FIXTURE_DIR, "expected.ris"), risActual);
 }
 
-describe("formatter parity goldens (shared with CrispLib)", () => {
+describe("formatter parity goldens (shared with CrispLibCat)", () => {
   const bibtexGolden = readFileSync(join(FIXTURE_DIR, "expected.bib"), "utf-8");
   const risGolden = readFileSync(join(FIXTURE_DIR, "expected.ris"), "utf-8");
   const bibtexEntries = bibtexGolden.slice(0, -1).split("\n\n");

@@ -2,7 +2,7 @@
 //
 // test/fixtures/parity/parser-records.json is the CANONICAL copy of the shared
 // parser golden (raw MARCXML/Dublin-Core + agreed parsed-field output), synced
-// to CrispLib (test_parser_parity.py) and citer (tests/parser_parity_test.py)
+// to CrispLibCat (test_parser_parity.py) and citer (tests/parser_parity_test.py)
 // by scripts/sync-endpoints.sh. This asserts the Dublin-Core cases here through
 // the real pure parser (parseSruDublinCore), so the canonical repo validates the
 // golden it hosts. The MARCXML path is covered by sruMarcReplay/sruDcRdfReplay;
@@ -34,7 +34,7 @@ const cases: ParserCase[] = JSON.parse(
 
 const dcCases = cases.filter((c) => c.schema === "dublincore");
 
-describe("SRU parser parity: Dublin Core golden (shared with CrispLib + citer)", () => {
+describe("SRU parser parity: Dublin Core golden (shared with CrispLibCat + citer)", () => {
   it("has at least one Dublin Core case to check", () => {
     expect(dcCases.length).toBeGreaterThan(0);
   });

@@ -1,6 +1,6 @@
 # Zotero Library Search Plugin
 
-This plugin allows you to search various library catalogs and repositories directly from Zotero using standard protocols like SRU, OAI-PMH, and IxTheo, and import the results directly into your library. It is self-contained and does not require any external script or Python installation. (See other github branch for leveraging the CrispLib python script.)
+This plugin allows you to search various library catalogs and repositories directly from Zotero using standard protocols like SRU, OAI-PMH, and IxTheo, and import the results directly into your library. It is self-contained and does not require any external script or Python installation. (See other github branch for leveraging the CrispLibCat python script.)
 
 ## Features
 
@@ -21,15 +21,13 @@ This plugin allows you to search various library catalogs and repositories direc
 
 ## Configuration
 
-Basic configuration options can be found in Zotero's preferences:
+In Zotero Settings → Library Search, enable debug mode if you need diagnostics.
+It defaults to off for new installations. No Python installation or script paths are required.
 
-1.  Go to `Edit` → `Preferences` (or `Zotero` → `Settings` on macOS).
-2.  Select the `Advanced` tab.
-3.  Click the `Config Editor` button under "General".
-4.  Search for `extensions.zotero.librarysearch`.
-5.  You can enable/disable the plugin (`extensions.zotero.librarysearch.enable`) or toggle debug mode (`extensions.zotero.librarysearch.debugMode`).
-
-**Note:** Unlike previous versions, there is no need to configure Python or script paths.
+The toolbar button belongs to each library tab in Zotero 11. Select the destination
+before importing. When several collections or libraries are selected, choose one
+destination for the batch. Cancel keeps the results open without saving anything.
+If all library tabs are closed, open one before importing.
 
 ## Usage
 
@@ -50,7 +48,7 @@ Basic configuration options can be found in Zotero's preferences:
 
 ## Supported Protocols and Endpoints
 
-Endpoint URLs were verified live in July 2026; several stale endpoints were repaired or replaced, and a few new union catalogues were added. The endpoint list is a shared manifest (`endpoints.json`) reused across the sibling CrispLib / citer projects.
+Endpoint URLs were verified live in July 2026; several stale endpoints were repaired or replaced, and a few new union catalogues were added. The endpoint list is a shared manifest (`endpoints.json`) reused across the sibling CrispLibCat / citer projects.
 
 ### SRU (Search/Retrieve via URL) Endpoints:
 
@@ -106,14 +104,14 @@ _(Searches IxTheo via HTML scraping and fetches details in the chosen format)_
 
 - Unit tests: `npm test` (vitest — covers formatters, identifier detection & ISBN/ISSN checksum validation, MARCXML field indexing, charset-aware XML decoding, the IxTheo proof-of-work solver, and endpoint-table sanity).
 - Record/replay tests parse **real captured** SRU (DNB MARCXML) and OAI-PMH (DNB + DOAJ Dublin Core) responses fully offline through the actual production parsers (`test/*Replay.test.ts`).
-- Cross-language parity: `test/fixtures/parity/` holds shared fixture records and BibTeX/RIS golden files that both this repo (vitest) and the sibling [CrispLib](https://github.com/CrispStrobe/CrispLib) (pytest) assert byte-for-byte, so the TypeScript and Python formatters cannot silently diverge. Regenerate with `UPDATE_GOLDENS=1 npx vitest run test/formatterParity.test.ts`, then run `scripts/sync-endpoints.sh` to propagate.
+- Cross-language parity: `test/fixtures/parity/` holds shared fixture records and BibTeX/RIS golden files that both this repo (vitest) and the sibling [CrispLibCat](https://github.com/CrispStrobe/CrispLibCat) (pytest) assert byte-for-byte, so the TypeScript and Python formatters cannot silently diverge. Regenerate with `UPDATE_GOLDENS=1 npx vitest run test/formatterParity.test.ts`, then run `scripts/sync-endpoints.sh` to propagate.
 - Coverage: `npm run test:coverage`.
 - Live endpoint health: `npm run probe:endpoints` replays every endpoint's example query against the live services (also run weekly in CI, which opens an issue on breakage).
 - Development: `npm start` launches Zotero with the plugin hot-reloaded (`zotero-plugin serve`).
 
 ### Shared files across the sibling repos
 
-`endpoints.json` (endpoint manifest) and `test/fixtures/parity/` (formatter parity fixtures + goldens) are canonical **here** and byte-copied to [CrispLib](https://github.com/CrispStrobe/CrispLib) / [citer](https://github.com/CrispStrobe/citer) by `scripts/sync-endpoints.sh`; CI verifies the copies stay identical (`sync-endpoints.sh --check`).
+`endpoints.json` (endpoint manifest) and `test/fixtures/parity/` (formatter parity fixtures + goldens) are canonical **here** and byte-copied to [CrispLibCat](https://github.com/CrispStrobe/CrispLibCat) / [citer](https://github.com/CrispStrobe/citer) by `scripts/sync-endpoints.sh`; CI verifies the copies stay identical (`sync-endpoints.sh --check`).
 
 ## Known Issues
 
@@ -122,7 +120,7 @@ _(Searches IxTheo via HTML scraping and fetches details in the chosen format)_
 - Very large result sets (especially with OAI-PMH over wide date ranges) might be slow or incomplete due to repository limitations.
 - The Library of Congress SRU endpoint uses port 210, which some networks block.
 
-See `PLAN.md` for the full roadmap and the shared-endpoint work across the sibling CrispLib / citer projects.
+See `PLAN.md` for the full roadmap and the shared-endpoint work across the sibling CrispLibCat / citer projects.
 
 ## License
 

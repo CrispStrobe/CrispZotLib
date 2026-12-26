@@ -6,3 +6,5 @@ prefs-browse = Browse...
 prefs-help = {$name} {$version}, built {$time}
 prefs-table-setting = Setting
 prefs-table-value = Value
+prefs-debug =
+    .label = Enable debug mode for new searches
