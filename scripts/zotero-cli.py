@@ -84,29 +84,13 @@ def launch(binary, xpi, request, timeout, verbose, data_dir=None):
                         content = content.replace(
                             marker,
                             marker
-                            + b"""
-  const bytes = await IOUtils.read(PathUtils.join(PathUtils.profileDir, "reply.xml"));
-  ctx.fetch = async () => new (Zotero.getMainWindow().Response)(bytes, {
-    status: 200, headers: {"Content-Type": "application/xml"}
-  });""",
+                            + b"\nawait "
+                            + (ROOT / "scripts/cli-replay.js").read_bytes(),
                         )
                     content += b"\n" + driver
                 archive.writestr(name, content)
-        prefs = {
-            "extensions.zotero.dataDir": str(data_dir or root / "data"),
-            "extensions.zotero.useDataDir": True,
-            "extensions.zotero.httpServer.enabled": False,
-            "extensions.zotero.firstRun": False,
-            "extensions.zotero.firstRun2": False,
-            "extensions.zotero.librarysearch.notifiedPythonTransition": True,
-            "extensions.zotero.automaticScraperUpdates": False,
-            "extensions.zotero.sync.autoSync": False,
-            "extensions.zotero.streaming.enabled": False,
-            "extensions.zotero.firstRunGuidance": False,
-            "extensions.zotero.firstRun.skipFirefoxProfileAccessCheck": True,
-            "extensions.update.enabled": False,
-            "extensions.autoDisableScopes": 0,
-        }
+        prefs = json.loads((ROOT / "scripts/cli-prefs.json").read_text())
+        prefs["extensions.zotero.dataDir"] = str(data_dir or root / "data")
         (profile / "user.js").write_text(
             "".join(
                 f"user_pref({json.dumps(k)}, {json.dumps(v)});\n"
@@ -213,6 +197,16 @@ def main():
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
     )
+    exporter = commands.add_parser("export", help="Pack a portable managed library")
+    exporter.add_argument("archive", type=Path)
+    exporter.add_argument(
+        "--include-linked",
+        action="store_true",
+        help="Store copies of accessible linked files",
+    )
+    commands.add_parser(
+        "restore", help="Restore into a new managed library"
+    ).add_argument("archive", type=Path)
     commands.add_parser("collections")
     attach = commands.add_parser("attach", help="Copy a local file into a managed item")
     attach.add_argument("key")
@@ -239,7 +233,8 @@ def main():
         action="store_true",
         help="Report duplicates and title matches without saving items",
     )
-    for cmd in (listing, importer):
+    csl = commands.add_parser("csl", help="Export CrispOffice CSL JSON")
+    for cmd in (listing, importer, csl):
         cmd.add_argument("--collection", help="Stable Zotero collection key")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("identifier")
@@ -266,6 +261,9 @@ def main():
     request = {"command": args.command}
     managed_commands = (
         "list",
+        "csl",
+        "restore",
+        "export",
         "collections",
         "create-collection",
         "attach",
@@ -275,6 +273,28 @@ def main():
         parser.error("--library is only valid for library commands")
     if args.command in managed_commands and not args.library:
         parser.error("This command requires --library")
+    if args.command in ("export", "restore"):
+        import portable_library
+
+        def invoke(directory, command):
+            return launch(
+                args.zotero, args.xpi, command, args.timeout, args.verbose, directory
+            )
+
+        if args.command == "restore":
+            result = portable_library.restore(
+                args.archive, args.library, managed_library, invoke
+            )
+        else:
+            with managed_library(args.library, False) as directory:
+                result = portable_library.pack(
+                    directory,
+                    args.archive,
+                    invoke(directory, request),
+                    args.include_linked,
+                )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     if getattr(args, "collection", None) is not None:
         key = args.collection.strip().upper()
         if not args.library or not key:
@@ -294,7 +314,7 @@ def main():
         request["name"] = args.name.strip()
         if not request["name"]:
             parser.error("A collection name is required")
-    elif args.command == "collections":
+    elif args.command in ("collections", "csl"):
         pass
     elif args.command == "list":
         request["query"] = args.query
@@ -357,6 +377,9 @@ def main():
         data = launch(
             args.zotero, args.xpi, request, args.timeout, args.verbose, directory
         )
+    if args.command == "csl":
+        sys.stdout.write(data["output"])
+        return
     print(
         data["output"]
         if "output" in data
@@ -367,5 +390,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        zipfile.BadZipFile,
+        subprocess.TimeoutExpired,
+    ) as exc:
         sys.exit(str(exc))

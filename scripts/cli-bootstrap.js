@@ -52,10 +52,15 @@ async function execute(api, request) {
     }
     case "resolve":
       return { records: [await api.resolveIdentifier(request.identifier)] };
+    case "export":
+      return snapshotLibrary(api);
+    case "restore":
+      return restoreLibrary(request);
     case "attachments":
     case "attach":
     case "collections":
     case "create-collection":
+    case "csl":
     case "list":
     case "import":
     case "smoke":
@@ -132,6 +137,15 @@ async function execute(api, request) {
   const items = () =>
     Zotero.Items.getAll(Zotero.Libraries.userLibraryID, true, false);
   const existing = (await items()).filter((item) => item.isRegularItem());
+  if (request.command === "csl") {
+    return {
+      output: api.officeCsl(
+        existing.filter(
+          (item) => !collection || item.inCollection(collection.id),
+        ),
+      ),
+    };
+  }
   if (request.command === "list") {
     const query = request.query.trim().toLowerCase();
     const records = existing
@@ -264,4 +278,75 @@ async function describeAttachment(item) {
     mode: url ? "url" : linked ? "linked" : "stored",
     available: url ? null : !!file && (await IOUtils.exists(file)),
   };
+}
+
+// File paths are passed only to the local packer, never written to the manifest.
+async function snapshotLibrary(api) {
+  const csl = {};
+  const libraryID = Zotero.Libraries.userLibraryID;
+  const { collections } = await execute(null, { command: "collections" });
+  const records = [],
+    attachments = [],
+    notes = [],
+    annotations = [];
+  for (const item of await Zotero.Items.getAll(libraryID, false, false)) {
+    if (item.deleted) continue;
+    if (item.isRegularItem()) {
+      records.push(item.toJSON());
+      try {
+        const ref = api.officeRecord(item);
+        if (ref) csl[item.key] = ref;
+      } catch (error) {
+        Zotero.logError(error);
+      }
+    } else if (item.isAttachment() && item.parentKey) {
+      const row = item.toJSON({ skipStorageProperties: true });
+      if (
+        !["imported_file", "linked_file", "linked_url"].includes(row.linkMode)
+      )
+        throw new Error("Unsupported attachment type: " + item.key);
+      delete row.path;
+      if (row.linkMode !== "linked_url") {
+        row.filename = item.attachmentFilename;
+        if (row.linkMode === "linked_file")
+          row.sourcePath = await item.getFilePathAsync();
+      }
+      attachments.push(row);
+    } else if (item.isNote() && item.parentKey) notes.push(item.toJSON());
+    else if (item.isAnnotation() && item.parentKey)
+      annotations.push(item.toJSON());
+    else throw new Error("Unsupported library item: " + item.key);
+  }
+  return { collections, records, attachments, notes, annotations, csl };
+}
+
+async function restoreLibrary({
+  collections,
+  records,
+  attachments,
+  notes = [],
+  annotations = [],
+}) {
+  const libraryID = Zotero.Libraries.userLibraryID;
+  async function prepare(object, key) {
+    object.libraryID = libraryID;
+    object.key = key;
+    await object.loadPrimaryData(false, false);
+    if (object.id) throw new Error("Existing key: " + key);
+    return object;
+  }
+  await Zotero.DB.executeTransaction(async () => {
+    for (const row of collections) {
+      const collection = await prepare(new Zotero.Collection(), row.key);
+      collection.name = row.name;
+      if (row.parent) collection.parentKey = row.parent;
+      await collection.save();
+    }
+    for (const row of [...records, ...attachments, ...notes, ...annotations]) {
+      const item = await prepare(new Zotero.Item(), row.key);
+      item.fromJSON(row, { strict: true });
+      await item.save({ skipDateModifiedUpdate: true });
+    }
+  });
+  return { saved: records.length };
 }

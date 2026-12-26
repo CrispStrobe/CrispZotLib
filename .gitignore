@@ -15,3 +15,6 @@ tsconfig.tsbuildinfo
 build
 logs
 coverage/
+
+# Python CLI
+__pycache__/

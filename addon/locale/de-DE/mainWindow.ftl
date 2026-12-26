@@ -3,3 +3,6 @@ librarysearch-toolbar-button-tooltip = Bibliothekskataloge und Repositorien durc
 librarysearch-menu-item-label = Bibliothekssuche
 tools-menu =
     .label = Bibliothekssuche
+
+copy-office =
+    .label = Literaturangaben für CrispOffice kopieren (CSL-JSON)

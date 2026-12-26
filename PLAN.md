@@ -24,7 +24,13 @@ Repos (siblings under `~/code`):
 - [ ] CLI-4 — Verify direct DNB retrieval on a network trusted by Zotero and rerun the live endpoint suite for #37. Keep full desktop and live tests opt-in.
 - [x] CLI-5 — Attach stored or linked files and audit availability. Verified in Zotero 11 that the stored copy survived moving the library and the link broke after renaming its source.
 - [x] CLI-6 — Preview and add unique existing DOI matches with --add-existing. Skip ambiguous matches and leave duplicates unchanged by default.
-- [ ] CLI-7 — Design a portable export manifest for records, memberships and stored files. Verify a restore into a fresh managed library and report unresolved links.
+- [x] CLI-7 — Export and restore versioned ZIP libraries. Verify collection and item keys, memberships and stored attachment bytes after reopening in Zotero 11. Report skipped links and optionally package accessible links as copies.
+- [x] CLI-8 — Extend the portable format to child notes and PDF annotations. Verify parent keys, annotation positions and text against a new Zotero process.
+- [x] CLI-9 — Share the JavaScript driver and profile settings between a Node read launcher and the Python host. Export native CSL from the plugin menu and both hosts for CrispOffice.
+- [x] CLI-10 — Add Node catalog search and resolver commands. Compare SRU BibTeX and a 50-record OAI replay across both hosts. Keep archive validation and streaming restore in one implementation.
+- [ ] CLI-11 — Qualify copy, paste and citation refresh in the full CrispOffice editor against the original Zotero desktop profile. Check restored-library identity separately.
+- [x] CLI-12 — Add Node managed imports, dry runs, DOI membership changes, collection creation and local attachments on Linux. Test failure cleanup, timeouts and shared locking with an offline process fixture.
+- [ ] CLI-13 — Qualify Node writes with real network-isolated Zotero and evaluate macOS lock support. Keep the streamed Python archive path until compatible ZIP v1 and v2 restores are verified.
 
 ## Phase 0 — Baseline (DONE)
 

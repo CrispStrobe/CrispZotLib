@@ -1,3 +1,4 @@
+import { copyOfficeSelection } from "./modules/librarySearch/officeCsl";
 import { getString, initLocale } from "./utils/locale";
 import { createZToolkit } from "./utils/ztoolkit";
 import { initializeLibrarySearch } from "./modules/librarySearch/index";
@@ -38,6 +39,11 @@ async function onStartup() {
               menuType: "menuitem",
               l10nID: "librarysearch-tools-menu",
               onCommand: openSearch,
+            },
+            {
+              menuType: "menuitem",
+              l10nID: "librarysearch-copy-office",
+              onCommand: copyOfficeSelection,
             },
           ],
         });

@@ -100,11 +100,74 @@ _(Searches IxTheo via HTML scraping and fetches details in the chosen format)_
 4.  Build the plugin: `npm run build`
 5.  The built `.xpi` file will be at `.scaffold/build/library-search.xpi`.
 
+## Copy references to CrispOffice
+
+In Zotero 11, select bibliographic items and choose **Tools → Copy references
+for CrispOffice (CSL JSON)**. Paste the result into CrispOffice's CSL JSON
+import tab. The plugin uses Zotero's own CSL converter. It skips selected
+child items, checks the 500-reference and 1 MiB UTF-8 limits before copying,
+and includes each item's Zotero URI as both its ID and a URI alias.
+
+The installed XPI runs JavaScript compiled from TypeScript. It needs neither
+Python nor Node. The optional CLI hosts below start Zotero with a temporary
+profile and the same JavaScript driver. They do not expose an HTTP endpoint.
+
+### Where the two applications meet
+
+| Task                    | CrispZotLib                                                                    | CrispOffice                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Discover references     | Search SRU, OAI-PMH and IxTheo, resolve identifiers and import into Zotero     | Search a local Zotero library or the web API, or import CSL JSON                                |
+| Cite in a document      | Export selected CSL records with profile-specific Zotero URIs                  | Store citation metadata and URIs, edit citations and bibliographies, handle Word and ODT fields |
+| Move research materials | Archive a dedicated CLI library with memberships, files, notes and annotations | Insert selected notes and annotations into a document                                           |
+
+The [CrispOffice importer](https://github.com/CrispStrobe/CrispOffice/blob/9e6ea8242de69c4e8f28af2a0dcb04d67b55d7e3/packages/quds_office_editor/lib/src/embed/word_zotero_format.dart)
+accepts a CSL array. The [Zotero client](https://github.com/CrispStrobe/CrispOffice/blob/9e6ea8242de69c4e8f28af2a0dcb04d67b55d7e3/packages/quds_office_engine/lib/src/zotero/zotero_client.dart)
+handles connected access separately. A pasted reference works offline. Refresh
+requires access to the matching library. A restored CLI library keeps item keys
+but may have a different local user identity. Use the original desktop selection
+for citations that must link back to that desktop profile.
+
 ## Run Zotero without a desktop
 
-The CLI runs the built plugin inside real Zotero 11 in headless mode. It requires
-Python 3.10+ (standard library only) and a Zotero executable. Tested with the
-official Linux x86-64 build. Build once with `npm ci && npm run build`.
+Build once with `npm ci && npm run build`. Both launchers use the official
+Zotero executable. Tested with Zotero 11 on Linux x86-64.
+
+### Node launcher
+
+Use Node 24.2+ and the project dependencies. Managed libraries require the Linux
+`flock` utility. The Node and Python hosts take
+the same exclusive lock. The smoke test uses a disposable library.
+
+```sh
+export ZOTERO_BIN=/path/to/zotero
+node scripts/zotero-cli.mjs smoke
+node scripts/zotero-cli.mjs search --endpoint dnb --title Kafka --limit 2
+node scripts/zotero-cli.mjs resolve 10.1038/nphys1170 --format ris
+node scripts/zotero-cli.mjs search --protocol oai --endpoint dnb --replay test/fixtures/dnb-oai-listrecords.xml
+node scripts/zotero-cli.mjs --library ./research create-collection "Medieval"
+node scripts/zotero-cli.mjs --library ./research collections
+# Use a collection key from the result above and a local catalog JSON file.
+node scripts/zotero-cli.mjs --library ./research import books.json --collection "$collection_key" --dry-run
+node scripts/zotero-cli.mjs --library ./research import books.json --collection "$collection_key"
+# Use an item key from the import result.
+node scripts/zotero-cli.mjs --library ./research attach "$item_key" ./paper.pdf
+node scripts/zotero-cli.mjs --library ./research list --query Kafka
+node scripts/zotero-cli.mjs --library ./research attachments
+node scripts/zotero-cli.mjs --library ./research csl --collection "$collection_key" > references.json
+```
+
+A first import without a collection or a `create-collection` command can
+initialize a fresh directory. The Node host stages a new library privately
+and publishes it after Zotero exits successfully. A dry run always requires
+an existing managed library. Use `import -` for standard input, `--add-existing`
+to reuse unique DOI matches, or `attach KEY FILE --link` to keep an external file.
+The same storage, duplicate and membership rules below apply to both launchers.
+
+### Python launcher
+
+Python 3.10+ (standard library only) supports these commands and also manages
+streaming ZIP export and verified restore. Use the
+same `csl` command with either launcher for identical reference metadata.
 
 ```sh
 export ZOTERO_BIN=/path/to/zotero
@@ -199,6 +262,48 @@ original file staying at its resolved path. The audit reports file availability
 and a missing count without fetching URL attachments. A URL has unknown
 availability (`null`). The source must be a regular file outside the library.
 Close Zotero before relocating the entire managed directory.
+
+### Portable library export and restore
+
+Use a new ZIP path outside the library and a **new directory** for the restore.
+These commands use the same headless Zotero 11 setup as import.
+
+```sh
+python3 scripts/zotero-cli.py --library ./research export ./research.zip --include-linked
+python3 scripts/zotero-cli.py --library ./restored restore ./research.zip
+python3 scripts/zotero-cli.py --library ./restored list
+python3 scripts/zotero-cli.py --library ./restored attachments
+```
+
+CrispOffice can read the optional `csl` map in new archives. It contains Zotero-generated citations keyed by the original item key and includes the source library identity. It is separate from the metadata used for restore.
+
+The archive contains a UTF-8 `manifest.json` and stored files indexed by
+attachment key. It preserves bibliographic metadata, item and collection keys,
+collection hierarchy, memberships, attachment keys and parent relationships.
+URL links remain URLs. By default external files are omitted. Use
+`--include-linked` to turn accessible linked files into independent stored copies.
+Check `unresolved` on both commands for skipped links. These entries include the
+parent key and filename so you can attach a replacement later. Original link
+paths are excluded. A missing **stored** file stops export.
+
+Restore checks the archive inventory, references and SHA-256 file hashes before
+starting Zotero. It writes through Zotero's own API in a temporary library,
+reopens it in a second process and compares metadata, memberships and file
+hashes. Only then does it publish the library and return `verified: true`.
+Neither command overwrites an existing destination.
+
+Libraries with child notes or PDF annotations use version 2. Restore checks
+their parent keys, note HTML and annotation metadata, including highlight
+positions. Use `--include-linked` for annotated linked PDFs. Export stops if
+the annotated PDF cannot be packaged. Other libraries still use version 1.
+
+Both formats use uncompressed ZIP entries and limit the JSON manifest to
+64 MiB. Trash, profiles, credentials and sync state are excluded. Standalone
+notes, embedded note images and web snapshots stop export. The ZIP is
+unencrypted. Use trusted archives and protect them like the original library.
+
+Run the portable roundtrip alone with
+`python3 test/live/zotero_cli_test.py RealZotero.test_portable_library -v`.
 
 Run `python3 test/live/zotero_cli_test.py -v` for database and capture tests.
 Set `LIVE_PROBE=1` to also query DNB directly. These tests are separate from CI.

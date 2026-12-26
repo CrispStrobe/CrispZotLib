@@ -1,0 +1,14 @@
+{
+  "extensions.zotero.useDataDir": true,
+  "extensions.zotero.httpServer.enabled": false,
+  "extensions.zotero.firstRun": false,
+  "extensions.zotero.firstRun2": false,
+  "extensions.zotero.librarysearch.notifiedPythonTransition": true,
+  "extensions.zotero.automaticScraperUpdates": false,
+  "extensions.zotero.sync.autoSync": false,
+  "extensions.zotero.streaming.enabled": false,
+  "extensions.zotero.firstRunGuidance": false,
+  "extensions.zotero.firstRun.skipFirefoxProfileAccessCheck": true,
+  "extensions.update.enabled": false,
+  "extensions.autoDisableScopes": 0
+}
