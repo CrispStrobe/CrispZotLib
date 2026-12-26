@@ -52,6 +52,8 @@ async function execute(api, request) {
     }
     case "resolve":
       return { records: [await api.resolveIdentifier(request.identifier)] };
+    case "attachments":
+    case "attach":
     case "collections":
     case "create-collection":
     case "list":
@@ -62,6 +64,42 @@ async function execute(api, request) {
       throw new Error("Unsupported command");
   }
   const libraryID = Zotero.Libraries.userLibraryID;
+  if (request.command === "attach" || request.command === "attachments") {
+    const parent =
+      request.key && Zotero.Items.getByLibraryAndKey(libraryID, request.key);
+    if (request.key && (!parent || parent.deleted || !parent.isRegularItem()))
+      throw new Error("Unknown parent item key: " + request.key);
+    if (request.command === "attach") {
+      const options = { file: request.file, parentItemID: parent.id };
+      const attachment = request.link
+        ? await Zotero.Attachments.linkFromFile(options)
+        : await Zotero.Attachments.importFromFile(options);
+      return {
+        parent: parent.key,
+        attachment: await describeAttachment(attachment),
+      };
+    }
+    const parents = parent
+      ? [parent]
+      : (await Zotero.Items.getAll(libraryID, true, false)).filter((item) =>
+          item.isRegularItem(),
+        );
+    const attachments = [];
+    for (const entry of parents) {
+      for (const id of entry.getAttachments()) {
+        const attachment = await Zotero.Items.getAsync(id);
+        if (attachment && !attachment.deleted)
+          attachments.push({
+            parent: entry.key,
+            ...(await describeAttachment(attachment)),
+          });
+      }
+    }
+    return {
+      attachments,
+      missing: attachments.filter((a) => a.available === false).length,
+    };
+  }
   const describe = (c) => ({
     key: c.key,
     name: c.name,
@@ -123,10 +161,15 @@ async function execute(api, request) {
         request.records,
       )
     : { records: request.records, skipped: [], review: [] };
+  const membership = request.addExisting
+    ? planMembership(existing, skipped, collection, api.importIdentity)
+    : { add: [], ambiguous: [] };
   if (request.dryRun)
     return {
       saved: 0,
       wouldImport: pending.length,
+      wouldAdd: membership.add.map((item) => item.key),
+      ambiguous: membership.ambiguous,
       skipped,
       review,
       collection: request.collection ?? null,
@@ -144,6 +187,11 @@ async function execute(api, request) {
     throw new Error(
       `Imported ${saved} of ${pending.length} records, read back ${added.length}`,
     );
+  if (membership.add.length) {
+    await Zotero.DB.executeTransaction(async () =>
+      collection.addItems(membership.add.map((item) => item.id)),
+    );
+  }
   const records = added
     .sort((a, b) => a.id - b.id)
     .map((item) => item.toJSON());
@@ -171,5 +219,49 @@ async function execute(api, request) {
     )
       throw new Error("Unexpected saved metadata: " + JSON.stringify(book));
   }
-  return { buttons, saved, skipped, review, records };
+  return {
+    buttons,
+    saved,
+    skipped,
+    review,
+    records,
+    addedToCollection: membership.add.map((item) => item.key),
+    ambiguous: membership.ambiguous,
+  };
+}
+
+function planMembership(existing, skipped, collection, identity) {
+  const wanted = new Set(
+    skipped.map((row) => row.identifier).filter((id) => id.startsWith("doi:")),
+  );
+  const byDOI = new Map();
+  for (const item of existing) {
+    const id = identity(item.toJSON());
+    if (!wanted.has(id)) continue;
+    if (!byDOI.has(id)) byDOI.set(id, []);
+    byDOI.get(id).push(item);
+  }
+  const add = [],
+    ambiguous = [];
+  for (const [identifier, items] of byDOI) {
+    if (items.length > 1)
+      ambiguous.push({ identifier, keys: items.map((item) => item.key) });
+    else if (!items[0].inCollection(collection.id)) add.push(items[0]);
+  }
+  return { add, ambiguous };
+}
+
+async function describeAttachment(item) {
+  const mode = item.attachmentLinkMode;
+  const linked = mode === Zotero.Attachments.LINK_MODE_LINKED_FILE;
+  const url = mode === Zotero.Attachments.LINK_MODE_LINKED_URL;
+  const file = url ? null : await item.getFilePathAsync();
+  return {
+    key: item.key,
+    name: url
+      ? item.getField("title")
+      : item.attachmentFilename || item.getField("title"),
+    mode: url ? "url" : linked ? "linked" : "stored",
+    available: url ? null : !!file && (await IOUtils.exists(file)),
+  };
 }

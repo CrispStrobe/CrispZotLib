@@ -76,6 +76,43 @@ class RealZotero(unittest.TestCase):
             for record in found["records"]:
                 self.assertIn(collection["key"], record["collections"])
 
+    def test_existing_doi_membership_and_attachment_relocation(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            library = root / "library"
+
+            def invoke(*args):
+                return json.loads(cli("--library", str(library), *args))
+
+            source = root / "records.json"
+            source.write_text(
+                json.dumps([{"title": "Sermon", "doi": "10.1234/sermon"}])
+            )
+            first = invoke("create-collection", "First")["collection"]["key"]
+            item = invoke("import", str(source), "--collection", first)["records"][0][
+                "key"
+            ]
+            second = invoke("create-collection", "Second")["collection"]["key"]
+            args = ("import", str(source), "--collection", second, "--add-existing")
+            self.assertEqual(invoke(*args, "--dry-run")["wouldAdd"], [item])
+            self.assertEqual(invoke(*args)["addedToCollection"], [item])
+            self.assertEqual(invoke(*args)["addedToCollection"], [])
+            file = root / "notes.txt"
+            file.write_text("Portability check")
+            invoke("attach", item, str(file))
+            invoke("attach", item, str(file), "--link")
+            library = library.rename(root / "moved")
+            file.rename(root / "moved.txt")
+            audit = invoke("attachments", "--key", item)
+            self.assertEqual(audit["missing"], 1)
+            self.assertEqual(
+                {a["mode"]: a["available"] for a in audit["attachments"]},
+                {"linked": False, "stored": True},
+            )
+            records = invoke("list", "--collection", second)["records"]
+            self.assertEqual([r["key"] for r in records], [item])
+            self.assertEqual(set(records[0]["collections"]), {first, second})
+
     def test_marc_to_bibtex(self):
         bib = cli(
             "search",
