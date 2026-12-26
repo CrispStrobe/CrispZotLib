@@ -33,7 +33,7 @@ export function lockLibrary(directory) {
       stdio: ["ignore", "ignore", "inherit", fd],
     });
     if (result.error)
-      throw new Error("Managed reads require the flock utility");
+      throw new Error("Managed libraries require the flock utility");
     if (result.status !== 0)
       throw new Error("Library is in use or locking failed");
     return { data, close: () => fs.closeSync(fd) };
@@ -43,12 +43,113 @@ export function lockLibrary(directory) {
   }
 }
 
+export function catalogRecords(raw) {
+  if (["crossref", "ncbi", "openlibrary", "citoid"].includes(raw?.source)) {
+    raw = [
+      {
+        ...raw,
+        publisher_name: raw.publisher,
+        journal_title: raw.journal,
+        document_type: raw.type,
+        urls: raw.url ? [raw.url] : [],
+      },
+    ];
+  }
+  const records = Array.isArray(raw) ? raw : raw?.records;
+  if (!Array.isArray(records) || !records.length)
+    throw new Error("Expected a non-empty list of catalog records");
+  for (const [index, row] of records.entries()) {
+    if (typeof row?.title !== "string" || !row.title.trim())
+      throw new Error("Missing title in record " + (index + 1));
+    if ("itemType" in row)
+      throw new Error("Expected catalog JSON, received a Zotero item");
+    for (const field of ["isbn", "doi", "document_type"])
+      if (row[field] != null && typeof row[field] !== "string")
+        throw new Error("Invalid " + field + " in record " + (index + 1));
+    for (const field of [
+      "authors",
+      "editors",
+      "translators",
+      "subjects",
+      "urls",
+    ])
+      if (
+        field in row &&
+        (!Array.isArray(row[field]) ||
+          row[field].some((value) => typeof value !== "string"))
+      )
+        throw new Error("Invalid " + field + " in record " + (index + 1));
+  }
+  return records;
+}
+
+function prepareWrite(command, extra, values, request) {
+  if (command === "create-collection") {
+    request.name = extra[0].trim();
+    if (!request.name) throw new Error("A collection name is required");
+  }
+  if (command === "import") {
+    if (values["add-existing"] && !request.collection)
+      throw new Error("--add-existing requires --collection");
+    request.deduplicate = true;
+    request.dryRun = !!values["dry-run"];
+    request.addExisting = !!values["add-existing"];
+    request.records = catalogRecords(
+      JSON.parse(fs.readFileSync(extra[0] === "-" ? 0 : extra[0], "utf8")),
+    );
+  }
+  if (command === "attach") {
+    request.key = extra[0].trim().toUpperCase();
+    if (!/^[A-Z0-9]{8}$/.test(request.key))
+      throw new Error("Invalid parent key");
+    const file = fs.realpathSync(extra[1]);
+    const rel = path.relative(fs.realpathSync(values.library), file);
+    if (!fs.statSync(file).isFile() || !rel.startsWith(".." + path.sep))
+      throw new Error("Choose a regular file outside the managed library");
+    request.file = file;
+    request.link = !!values.link;
+  }
+}
+
+// Never adopt an existing directory. Publish a new library only after the
+// driver returns success and the Zotero process has closed its database.
+async function initialize(directory, work, parsed) {
+  const target = path.resolve(directory);
+  const parent = path.dirname(target);
+  fs.mkdirSync(parent, { recursive: true });
+  const stage = fs.mkdtempSync(path.join(parent, ".crispzot-new-"));
+  const data = path.join(stage, "data");
+  const marker = path.join(stage, ".crispzot-cli");
+  try {
+    fs.mkdirSync(data, { mode: 0o700 });
+    fs.writeFileSync(marker, "CrispZotLib v1\n", { flag: "wx", mode: 0o600 });
+    const result = await launch(work, data, parsed);
+    if (!fs.lstatSync(path.join(data, "zotero.sqlite")).isFile())
+      throw new Error("Missing Zotero database");
+    fs.mkdirSync(target, { mode: 0o700 });
+    try {
+      fs.renameSync(data, path.join(target, "data"));
+      fs.renameSync(marker, path.join(target, ".crispzot-cli"));
+    } catch (error) {
+      if (!fs.existsSync(data)) fs.renameSync(path.join(target, "data"), data);
+      fs.rmdirSync(target);
+      throw error;
+    }
+    return result;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+}
+
 export function parse(argv) {
   const global = ["library", "xpi", "zotero", "timeout"];
   const fields = ["title", "author", "isbn", "set", "from", "until", "schema"];
   const flags = {
     smoke: [],
     collections: [],
+    "create-collection": [],
+    import: ["collection", "dry-run", "add-existing"],
+    attach: ["link"],
     attachments: ["key"],
     list: ["collection", "query"],
     csl: ["collection"],
@@ -68,7 +169,11 @@ export function parse(argv) {
   const options = Object.fromEntries(
     [...global, ...Object.values(flags).flat()].map((name) => [
       name,
-      { type: "string" },
+      {
+        type: ["link", "dry-run", "add-existing"].includes(name)
+          ? "boolean"
+          : "string",
+      },
     ]),
   );
   const {
@@ -77,16 +182,27 @@ export function parse(argv) {
   } = parseArgs({ args: argv, allowPositionals: true, options });
   if (
     !Object.hasOwn(flags, command) ||
-    extra.length !== (command === "resolve" ? 1 : 0)
+    extra.length !==
+      (command === "attach"
+        ? 2
+        : ["resolve", "import", "create-collection"].includes(command)
+          ? 1
+          : 0)
   )
     throw new Error(
-      "Usage: node scripts/zotero-cli.mjs smoke | search --endpoint NAME | resolve IDENTIFIER | --library DIR list|csl|collections|attachments",
+      "Usage: node scripts/zotero-cli.mjs smoke | search --endpoint NAME | resolve IDENTIFIER | --library DIR list|csl|collections|attachments|create-collection NAME|import FILE|attach KEY FILE",
     );
-  const managed = ["list", "csl", "collections", "attachments"].includes(
-    command,
-  );
+  const managed = [
+    "list",
+    "csl",
+    "collections",
+    "attachments",
+    "create-collection",
+    "import",
+    "attach",
+  ].includes(command);
   if (managed ? !values.library : values.library !== undefined)
-    throw new Error("Use --library only for managed reads");
+    throw new Error("Use --library only for managed libraries");
   for (const name of Object.keys(values))
     if (!global.includes(name) && !flags[command].includes(name))
       throw new Error("Unexpected --" + name);
@@ -97,6 +213,7 @@ export function parse(argv) {
     if (!/^[A-Z0-9]{8}$/.test(value)) throw new Error("Invalid --" + name);
     request[name] = value;
   }
+  prepareWrite(command, extra, values, request);
   if (command === "list") request.query = values.query ?? "";
   if (command === "smoke")
     request.records = JSON.parse(read("test/fixtures/parity/records.json"));
@@ -227,7 +344,20 @@ export async function main(argv) {
   const work = fs.mkdtempSync(path.join(tmpdir(), "crispzot-node-"));
   let lock;
   try {
-    if (parsed.values.library) lock = lockLibrary(parsed.values.library);
+    const { library } = parsed.values;
+    if (library) {
+      const { command, dryRun, collection } = parsed.request;
+      if (
+        (command === "create-collection" ||
+          (command === "import" && !dryRun && !collection)) &&
+        !fs.lstatSync(library, { throwIfNoEntry: false })
+      ) {
+        if (spawnSync("flock", ["--version"]).status !== 0)
+          throw new Error("Managed libraries require the flock utility");
+        return await initialize(library, work, parsed);
+      }
+      lock = lockLibrary(library);
+    }
     return await launch(work, lock?.data, parsed);
   } finally {
     lock?.close();

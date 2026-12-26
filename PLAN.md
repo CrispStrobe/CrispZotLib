@@ -29,7 +29,8 @@ Repos (siblings under `~/code`):
 - [x] CLI-9 — Share the JavaScript driver and profile settings between a Node read launcher and the Python host. Export native CSL from the plugin menu and both hosts for CrispOffice.
 - [x] CLI-10 — Add Node catalog search and resolver commands. Compare SRU BibTeX and a 50-record OAI replay across both hosts. Keep archive validation and streaming restore in one implementation.
 - [ ] CLI-11 — Qualify copy, paste and citation refresh in the full CrispOffice editor against the original Zotero desktop profile. Check restored-library identity separately.
-- [ ] CLI-12 — Evaluate a Node write host on Linux and macOS with interruption and cross-host locking tests. Require version 1 and 2 archive compatibility before moving any restore code.
+- [x] CLI-12 — Add Node managed imports, dry runs, DOI membership changes, collection creation and local attachments on Linux. Test failure cleanup, timeouts and shared locking with an offline process fixture.
+- [ ] CLI-13 — Qualify Node writes with real network-isolated Zotero and evaluate macOS lock support. Keep the streamed Python archive path until compatible ZIP v1 and v2 restores are verified.
 
 ## Phase 0 — Baseline (DONE)
 

@@ -134,8 +134,8 @@ Zotero executable. Tested with Zotero 11 on Linux x86-64.
 
 ### Node launcher
 
-Use Node 24.2+ and the project dependencies. Managed reads require the Linux
-`flock` utility and an existing CLI library. The Node and Python hosts take
+Use Node 24.2+ and the project dependencies. Managed libraries require the Linux
+`flock` utility. The Node and Python hosts take
 the same exclusive lock. The smoke test uses a disposable library.
 
 ```sh
@@ -144,16 +144,29 @@ node scripts/zotero-cli.mjs smoke
 node scripts/zotero-cli.mjs search --endpoint dnb --title Kafka --limit 2
 node scripts/zotero-cli.mjs resolve 10.1038/nphys1170 --format ris
 node scripts/zotero-cli.mjs search --protocol oai --endpoint dnb --replay test/fixtures/dnb-oai-listrecords.xml
+node scripts/zotero-cli.mjs --library ./research create-collection "Medieval"
 node scripts/zotero-cli.mjs --library ./research collections
+# Use a collection key from the result above and a local catalog JSON file.
+node scripts/zotero-cli.mjs --library ./research import books.json --collection "$collection_key" --dry-run
+node scripts/zotero-cli.mjs --library ./research import books.json --collection "$collection_key"
+# Use an item key from the import result.
+node scripts/zotero-cli.mjs --library ./research attach "$item_key" ./paper.pdf
 node scripts/zotero-cli.mjs --library ./research list --query Kafka
 node scripts/zotero-cli.mjs --library ./research attachments
 node scripts/zotero-cli.mjs --library ./research csl --collection "$collection_key" > references.json
 ```
 
+A first import without a collection or a `create-collection` command can
+initialize a fresh directory. The Node host stages a new library privately
+and publishes it after Zotero exits successfully. A dry run always requires
+an existing managed library. Use `import -` for standard input, `--add-existing`
+to reuse unique DOI matches, or `attach KEY FILE --link` to keep an external file.
+The same storage, duplicate and membership rules below apply to both launchers.
+
 ### Python launcher
 
 Python 3.10+ (standard library only) supports these commands and also manages
-library creation, writes, streaming ZIP export and verified restore. Use the
+streaming ZIP export and verified restore. Use the
 same `csl` command with either launcher for identical reference metadata.
 
 ```sh
