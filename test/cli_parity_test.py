@@ -13,15 +13,24 @@ ROOT = Path(__file__).resolve().parents[1]
 HOSTS = [(sys.executable, "scripts/zotero-cli.py"),
          ("node", "scripts/zotero-cli.mjs"), ("dart", "scripts/zotero-cli.dart")]
 
+NATIVE = ((os.environ["CRISPZOT_DART_BIN"],) if os.getenv("CRISPZOT_DART_BIN")
+          else ("dart", "scripts/dart/bin/zotero.dart"))
+
 MOCK = '''#!/usr/bin/env python3
-import sys, json, os
+import sys, json, os, zipfile
 from pathlib import Path
 profile = Path(sys.argv[sys.argv.index("-profile")+1])
+with zipfile.ZipFile(profile/"extensions/librarysearch@example.com.xpi") as plugin:
+    assert plugin.testzip() is None
+    assert b"await Zotero.uiReadyPromise" in plugin.read("bootstrap.js")
 request = json.loads((profile/"request.json").read_text())
 line = next(s for s in (profile/"user.js").read_text().splitlines()
             if s.startswith('user_pref("extensions.zotero.dataDir", '))
 data = Path(json.loads(line.split(", ",1)[1][:-2]))
 (data/"zotero.sqlite").touch()
+if request.get("name") == "timeout-test":
+    import time
+    time.sleep(30)
 saved = data/"mock.json"
 if request["command"]=="restore":
     del request["command"]
@@ -51,7 +60,7 @@ class Contract(unittest.TestCase):
         result = subprocess.run([*host, *self.opts, *args], cwd=ROOT, timeout=20,
                                 env=dict(os.environ, MOCK_MISMATCH="1" if mismatch else ""),
                                 capture_output=True, text=True)
-        self.assertEqual(result.returncode == 0, not fail, (host, args, result.stderr[:500]))
+        self.assertEqual(result.returncode == 0, not fail, (host, args, result.returncode, result.stderr[:500]))
         if not fail:
             return json.loads(result.stdout)
 
@@ -145,12 +154,32 @@ class Contract(unittest.TestCase):
                         if include:
                             self.assertEqual(archive.read("files/FILE1234"), external.read_bytes())
 
+    def test_native_lifecycle(self):
+        import fcntl
+
+        library = self.root / "Dart library"
+        args = ["--library", library]
+        self.invoke(NATIVE, "--timeout", "1", *args, "create-collection",
+                    "timeout-test", fail=True)
+        self.assertFalse(library.exists())
+        self.assertFalse(list(self.root.glob(".crispzot-new-*")))
+        self.invoke(NATIVE, *args, "create-collection", "First")
+        with (library / ".crispzot-cli").open() as marker:
+            fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.invoke(NATIVE, *args, "list", fail=True)
+        self.assertEqual(self.invoke(NATIVE, *args, "list"),
+                         self.invoke(HOSTS[0], *args, "list"))
+        self.invoke(NATIVE, *args, "attach", "BOOK1234",
+                    library/"data/zotero.sqlite", fail=True)
+
     def test_driver_requests(self):
         library = self.root / "library"
         self.invoke(HOSTS[0], "--library", library, "create-collection", "First")
         for args in [
             ["smoke"], ["resolve", "10.1234/abc", "--format", "ris"],
             ["search", "--endpoint", "dnb", "--title", "Café"],
+            ["search", "--protocol", "oai", "--endpoint", "dnb",
+             "--prefix", "oai_dc", "--replay", "test/fixtures/dnb-oai-listrecords.xml"],
             ["import", "test/fixtures/parity/records.json"],
             *[["--library", library, *cmd] for cmd in [
                 ["create-collection", "研究"], ["collections"], ["list", "--query", "Kafka"],
@@ -160,7 +189,7 @@ class Contract(unittest.TestCase):
                  "child123", "--add-existing", "--dry-run"]]]]:
             with self.subTest(args=args):
                 expected = self.invoke(HOSTS[0], *args)
-                for host in HOSTS[1:]:
+                for host in [*HOSTS[1:], NATIVE]:
                     self.assertEqual(self.invoke(host, *args), expected)
 
 

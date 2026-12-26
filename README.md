@@ -166,8 +166,32 @@ ancestor collections, files, unresolved links, notes and PDF annotations. A
 missing requested item fails the selection. CSL uses embedded Zotero metadata
 when available and local IDs for older records. Select up to 500 citations
 within 1 MiB. Run `python3 test/cli_parity_test.py` locally on Linux with
-all three runtimes to exercise the driver contract and ZIP round trips using
+all three runtimes and the Dart dependencies installed to exercise the driver contract and ZIP round trips using
 a mock process. This does not start Zotero or require a network connection.
+
+### Native Dart launcher for Linux
+
+After building or obtaining the XPI, the native host runs the plugin directly
+in Zotero without a Node or Python runtime. It requires Dart 3.8+ to build,
+Linux `setsid`, `flock`, `cat` and `mkdir` at runtime. Keep the executable in
+the location below so it can find the shared JavaScript driver and settings.
+Set `ZOTERO_BIN` or pass `--zotero PATH`. Use `--xpi FILE` for a prebuilt plugin.
+
+```sh
+(cd scripts/dart && dart pub get && dart compile exe bin/zotero.dart -o .dart_tool/zotero)
+export CRISPZOT_DART_BIN="$PWD/scripts/dart/.dart_tool/zotero"
+"$CRISPZOT_DART_BIN" smoke
+"$CRISPZOT_DART_BIN" search --endpoint dnb --title Kafka --limit 2
+"$CRISPZOT_DART_BIN" --library research create-collection "Medieval"
+"$CRISPZOT_DART_BIN" --library research import books.json
+"$CRISPZOT_DART_BIN" --library research csl > references.json
+```
+
+For development, run `dart scripts/dart/bin/zotero.dart` after `dart pub get`
+in `scripts/dart`. The native host also supports `resolve`, `collections`,
+`list`, `attach` and `attachments`. The existing `scripts/zotero-cli.dart`
+launcher still uses Node and includes all ZIP operations. The parity suite
+uses the compiled host if `CRISPZOT_DART_BIN` is set and Dart source otherwise.
 
 ### Node launcher
 

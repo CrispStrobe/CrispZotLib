@@ -18,3 +18,4 @@ coverage/
 
 # Python CLI
 __pycache__/
+scripts/dart/.dart_tool/

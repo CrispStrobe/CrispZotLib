@@ -1,0 +1,8 @@
+name: crispzot_cli
+publish_to: none
+environment:
+  sdk: ^3.8.0
+dependencies:
+  archive: ^4.8.0
+  args: ^2.7.0
+  path: ^1.9.1
