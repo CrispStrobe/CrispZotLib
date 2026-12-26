@@ -1,3 +1,4 @@
+import { officeCsl, officeRecord } from "./modules/librarySearch/officeCsl";
 // src/index.ts
 import {
   importIdentity,
@@ -50,6 +51,8 @@ if (!(Zotero as any)[config.addonInstance]) {
   (Zotero as any)[config.addonInstance] = {
     search: LibrarySearchIntegration.executeSearch,
     importIdentity,
+    officeCsl,
+    officeRecord,
     planImports,
     importRecords: LibrarySearchIntegration.importToZotero,
     resolveIdentifier,

@@ -84,29 +84,13 @@ def launch(binary, xpi, request, timeout, verbose, data_dir=None):
                         content = content.replace(
                             marker,
                             marker
-                            + b"""
-  const bytes = await IOUtils.read(PathUtils.join(PathUtils.profileDir, "reply.xml"));
-  ctx.fetch = async () => new (Zotero.getMainWindow().Response)(bytes, {
-    status: 200, headers: {"Content-Type": "application/xml"}
-  });""",
+                            + b"\nawait "
+                            + (ROOT / "scripts/cli-replay.js").read_bytes(),
                         )
                     content += b"\n" + driver
                 archive.writestr(name, content)
-        prefs = {
-            "extensions.zotero.dataDir": str(data_dir or root / "data"),
-            "extensions.zotero.useDataDir": True,
-            "extensions.zotero.httpServer.enabled": False,
-            "extensions.zotero.firstRun": False,
-            "extensions.zotero.firstRun2": False,
-            "extensions.zotero.librarysearch.notifiedPythonTransition": True,
-            "extensions.zotero.automaticScraperUpdates": False,
-            "extensions.zotero.sync.autoSync": False,
-            "extensions.zotero.streaming.enabled": False,
-            "extensions.zotero.firstRunGuidance": False,
-            "extensions.zotero.firstRun.skipFirefoxProfileAccessCheck": True,
-            "extensions.update.enabled": False,
-            "extensions.autoDisableScopes": 0,
-        }
+        prefs = json.loads((ROOT / "scripts/cli-prefs.json").read_text())
+        prefs["extensions.zotero.dataDir"] = str(data_dir or root / "data")
         (profile / "user.js").write_text(
             "".join(
                 f"user_pref({json.dumps(k)}, {json.dumps(v)});\n"
@@ -249,7 +233,8 @@ def main():
         action="store_true",
         help="Report duplicates and title matches without saving items",
     )
-    for cmd in (listing, importer):
+    csl = commands.add_parser("csl", help="Export CrispOffice CSL JSON")
+    for cmd in (listing, importer, csl):
         cmd.add_argument("--collection", help="Stable Zotero collection key")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("identifier")
@@ -276,6 +261,7 @@ def main():
     request = {"command": args.command}
     managed_commands = (
         "list",
+        "csl",
         "restore",
         "export",
         "collections",
@@ -328,7 +314,7 @@ def main():
         request["name"] = args.name.strip()
         if not request["name"]:
             parser.error("A collection name is required")
-    elif args.command == "collections":
+    elif args.command in ("collections", "csl"):
         pass
     elif args.command == "list":
         request["query"] = args.query
@@ -391,6 +377,9 @@ def main():
         data = launch(
             args.zotero, args.xpi, request, args.timeout, args.verbose, directory
         )
+    if args.command == "csl":
+        sys.stdout.write(data["output"])
+        return
     print(
         data["output"]
         if "output" in data

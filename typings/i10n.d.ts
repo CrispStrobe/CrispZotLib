@@ -3,6 +3,7 @@
 /* eslint-disable */
 // @ts-nocheck
 export type FluentMessageId =
+  | 'copy-office'
   | 'librarysearch-menu-item-label'
   | 'librarysearch-toolbar-button-label'
   | 'librarysearch-toolbar-button-tooltip'

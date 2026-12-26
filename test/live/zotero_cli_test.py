@@ -2,10 +2,12 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +16,28 @@ ROOT = Path(__file__).resolve().parents[2]
 def cli(*args):
     return subprocess.check_output(
         [sys.executable, "scripts/zotero-cli.py", *args], cwd=ROOT, text=True
+    )
+
+
+def sample_pdf():
+    """One page with selectable text, independent of external PDF tools."""
+    stream = b"BT /F1 12 Tf 10 22 Td (Selected text) Tj ET"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 80] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n"
+    xref = b"xref\n0 6\n0000000000 65535 f \n"
+    for number, obj in enumerate(objects, 1):
+        xref += b"%010d 00000 n \n" % len(pdf)
+        pdf += b"%d 0 obj\n" % number + obj + b"\nendobj\n"
+    return (
+        pdf
+        + xref
+        + b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % len(pdf)
     )
 
 
@@ -164,6 +188,167 @@ class RealZotero(unittest.TestCase):
                     ).read_bytes(),
                     payload,
                 )
+
+    @unittest.skipUnless(
+        shutil.which("node") and shutil.which("flock"), "Node and flock required"
+    )
+    def test_office_csl_in_both_launchers(self):
+        with tempfile.TemporaryDirectory() as work:
+            args = ["--library", str(Path(work) / "library")]
+            collection = json.loads(cli(*args, "create-collection", "Office"))[
+                "collection"
+            ]["key"]
+            imported = json.loads(
+                cli(
+                    *args,
+                    "import",
+                    str(ROOT / "test/fixtures/parity/records.json"),
+                    "--collection",
+                    collection,
+                )
+            )
+            args.extend(["csl", "--collection", collection])
+            python_refs = json.loads(cli(*args))
+            node_refs = json.loads(
+                subprocess.check_output(
+                    ["node", "scripts/zotero-cli.mjs", *args], cwd=ROOT, text=True
+                )
+            )
+            self.assertEqual(python_refs, node_refs)
+            self.assertEqual(
+                {r["id"].split("/")[-1] for r in node_refs},
+                {r["key"] for r in imported["records"]},
+            )
+            for ref in node_refs:
+                self.assertEqual(ref["uris"], [ref["id"]])
+                self.assertTrue(ref["type"] and ref["title"])
+
+    def test_child_notes_and_annotations(self):
+        import runpy
+
+        cli_api = runpy.run_path(str(ROOT / "scripts/zotero-cli.py"))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / "source"
+            archive = root / "research.zip"
+            restored = root / "new"
+            timestamp = "2025-01-02T03:04:05Z"
+            base = {
+                "version": 0,
+                "dateAdded": timestamp,
+                "dateModified": timestamp,
+                "tags": [],
+                "relations": {},
+            }
+            record = {
+                **base,
+                "key": "BBBBBBBB",
+                "itemType": "book",
+                "title": "Sermons",
+                "collections": [],
+                "creators": [],
+            }
+            attachment = {
+                **base,
+                "key": "CCCCCCCC",
+                "itemType": "attachment",
+                "parentItem": record["key"],
+                "title": "Page",
+                "linkMode": "imported_file",
+                "contentType": "application/pdf",
+                "charset": "",
+                "filename": "page.pdf",
+            }
+            note = {
+                **base,
+                "key": "DDDDDDDD",
+                "itemType": "note",
+                "parentItem": record["key"],
+                "note": "<p>Text <em>and</em> interpretation</p>",
+            }
+            annotation = {
+                **base,
+                "key": "EEEEEEEE",
+                "itemType": "annotation",
+                "parentItem": attachment["key"],
+                "annotationType": "highlight",
+                "annotationText": "Selected text",
+                "annotationComment": "Compare the other witness",
+                "annotationAuthorName": "",
+                "annotationColor": "#ffd400",
+                "annotationPageLabel": "1",
+                "annotationSortIndex": "00000|000000|00000",
+                "annotationPosition": '{"pageIndex":0,"rects":[[10,20,90,35]]}',
+            }
+            with cli_api["managed_library"](source, True) as data:
+                folder = data / "storage" / attachment["key"]
+                folder.mkdir(parents=True)
+                (folder / "page.pdf").write_bytes(sample_pdf())
+                cli_api["launch"](
+                    os.environ.get("ZOTERO_BIN", "zotero"),
+                    ROOT / ".scaffold/build/library-search.xpi",
+                    {
+                        "command": "restore",
+                        "records": [record],
+                        "collections": [],
+                        "attachments": [attachment],
+                        "notes": [note],
+                        "annotations": [annotation],
+                    },
+                    90,
+                    False,
+                    data,
+                )
+            cli("--library", str(source), "export", str(archive))
+            summary = json.loads(
+                cli("--library", str(restored), "restore", str(archive))
+            )
+            self.assertTrue(summary["verified"])
+            self.assertEqual((summary["notes"], summary["annotations"]), (1, 1))
+            second = root / "again.zip"
+            cli("--library", str(restored), "export", str(second))
+            with zipfile.ZipFile(second) as bundle:
+                manifest = json.loads(bundle.read("manifest.json"))
+                self.assertEqual(manifest["notes"][0]["note"], note["note"])
+                for field in (
+                    "parentItem",
+                    "key",
+                    "annotationPosition",
+                    "annotationText",
+                    "annotationComment",
+                ):
+                    self.assertEqual(
+                        manifest["annotations"][0][field], annotation[field]
+                    )
+
+    @unittest.skipUnless(shutil.which("node"), "Node required")
+    def test_node_replays_match_python(self):
+        for protocol, fixture in [
+            ("sru", "dnb-marcxml-response.xml"),
+            ("oai", "dnb-oai-listrecords.xml"),
+        ]:
+            args = [
+                "search",
+                "--protocol",
+                protocol,
+                "--endpoint",
+                "dnb",
+                "--replay",
+                "test/fixtures/" + fixture,
+            ]
+            if protocol == "sru":
+                args.extend(["--isbn", "9783658310844", "--format", "bibtex"])
+            result = subprocess.check_output(
+                ["node", "scripts/zotero-cli.mjs", *args], cwd=ROOT, text=True
+            )
+            if protocol == "sru":
+                self.assertIn("Augsbach", result)
+                self.assertEqual(result, cli(*args).rstrip("\n"))
+            else:
+                page = json.loads(result)
+                self.assertEqual(len(page["records"]), 50)
+                self.assertTrue(page["next"])
+                self.assertEqual(page, json.loads(cli(*args)))
 
     def test_marc_to_bibtex(self):
         bib = cli(

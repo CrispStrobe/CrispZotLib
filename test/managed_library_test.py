@@ -188,6 +188,40 @@ class PortableLibrary(unittest.TestCase):
                     portable.restore(self.archive, self.target, managed, self.fail)
                 self.assertFalse(self.target.exists())
 
+    def test_annotation_requires_packaged_pdf(self):
+        row = self.snapshot["attachments"][0]
+        row.update(
+            linkMode="linked_file",
+            sourcePath=str(self.file),
+            contentType="application/pdf",
+        )
+        self.snapshot["annotations"] = [
+            {
+                "key": "EEEEEEEE",
+                "parentItem": row["key"],
+                "itemType": "annotation",
+                "annotationPosition": '{"pageIndex":1}',
+            }
+        ]
+        with self.assertRaisesRegex(ValueError, "linked PDFs"):
+            self.pack()
+        self.assertFalse(self.archive.exists())
+        result = portable.pack(self.data, self.archive, self.snapshot, True)
+        self.assertEqual(result["annotations"], 1)
+        with zipfile.ZipFile(self.archive) as source:
+            manifest = json.loads(source.read("manifest.json"))
+        self.assertEqual(manifest["format"], "CrispZotLib/2")
+        manifest["notes"] = [
+            {
+                "key": "FFFFFFFF",
+                "parentItem": row["key"],
+                "itemType": "note",
+                "note": "wrong parent",
+            }
+        ]
+        with self.assertRaisesRegex(ValueError, "note parent"):
+            portable.validate(manifest)
+
     def test_failed_readback_leaves_no_library(self):
         self.pack()
 

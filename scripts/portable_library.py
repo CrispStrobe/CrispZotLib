@@ -9,8 +9,10 @@ import zipfile
 from pathlib import Path
 
 FORMAT = "CrispZotLib/1"
+RESEARCH = "CrispZotLib/2"
 LIMIT = 64 * 1024 * 1024
-TABLES = ("collections", "records", "attachments")
+CHILDREN = ("notes", "annotations")
+TABLES = ("collections", "records", "attachments", *CHILDREN)
 
 
 def key(value):
@@ -31,8 +33,13 @@ def filename(row):
 
 
 def validate(doc):
-    if not isinstance(doc, dict) or doc.get("format") != FORMAT:
+    if not isinstance(doc, dict) or doc.get("format") not in (FORMAT, RESEARCH):
         raise ValueError("Unsupported library format")
+    if doc["format"] == FORMAT:
+        for field in CHILDREN:
+            if doc.get(field, []) != []:
+                raise ValueError("Child items require version 2")
+            doc[field] = []
     for field in (*TABLES, "unresolved"):
         rows = doc.get(field)
         if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -85,6 +92,36 @@ def validate(doc):
         if row["linkMode"] == "imported_file":
             filename(row)
             files.add(row["key"])
+    pdfs = {
+        row["key"]
+        for row in doc["attachments"]
+        if row["key"] in files and row.get("contentType") == "application/pdf"
+    }
+    for field, kind, allowed in (
+        ("notes", "note", parents),
+        ("annotations", "annotation", pdfs),
+    ):
+        for row in doc[field]:
+            if (
+                row["key"] in used
+                or row.get("itemType") != kind
+                or key(row.get("parentItem")) not in allowed
+                or any(
+                    k in row for k in ("path", "linkMode", "filename", "collections")
+                )
+            ):
+                raise ValueError(
+                    f"Invalid {kind} parent or key. Include any linked PDFs."
+                )
+            if kind == "note" and not isinstance(row.get("note"), str):
+                raise ValueError("Missing note text")
+            if kind == "annotation":
+                position = row.get("annotationPosition")
+                if not isinstance(position, str) or not isinstance(
+                    json.loads(position), dict
+                ):
+                    raise ValueError("Invalid annotation position")
+            used.add(row["key"])
     hashes = doc.get("sha256")
     if not isinstance(hashes, dict) or files != hashes.keys():
         raise ValueError("Incomplete file inventory")
@@ -119,6 +156,10 @@ def pack(data, target, snapshot, include_linked=False):
     if target.resolve().is_relative_to(data.parent.resolve()):
         raise ValueError("Export outside the library")
     doc = dict(snapshot, format=FORMAT, attachments=[], unresolved=[], sha256={})
+    if any(snapshot.get(k) for k in CHILDREN):
+        doc["format"] = RESEARCH
+        for field in CHILDREN:
+            doc.setdefault(field, [])
     with tempfile.NamedTemporaryFile(dir=target.parent) as temp:
         with zipfile.ZipFile(temp, "w") as archive:
             for original in snapshot["attachments"]:
@@ -152,7 +193,11 @@ def pack(data, target, snapshot, include_linked=False):
                     doc["sha256"][ident] = transfer(src, dst)
                 doc["attachments"].append(row)
             validate(doc)
-            manifest = json.dumps(doc, ensure_ascii=False, indent=2).encode()
+            payload = doc.copy()
+            if payload["format"] == FORMAT:
+                for k in CHILDREN:
+                    del payload[k]
+            manifest = json.dumps(payload, ensure_ascii=False, indent=2).encode()
             if len(manifest) > LIMIT:
                 raise ValueError("Manifest exceeds 64 MiB")
             archive.writestr("manifest.json", manifest)
@@ -201,7 +246,7 @@ def verify(data, doc, actual):
         return sorted(result, key=lambda r: r["key"])
 
     for field in TABLES:
-        if canonical(doc[field]) != canonical(actual[field]):
+        if canonical(doc[field]) != canonical(actual.get(field, [])):
             raise ValueError(f"Zotero readback mismatch in {field}")
     for row in doc["attachments"]:
         if row["key"] in doc["sha256"]:

@@ -100,11 +100,61 @@ _(Searches IxTheo via HTML scraping and fetches details in the chosen format)_
 4.  Build the plugin: `npm run build`
 5.  The built `.xpi` file will be at `.scaffold/build/library-search.xpi`.
 
+## Copy references to CrispOffice
+
+In Zotero 11, select bibliographic items and choose **Tools → Copy references
+for CrispOffice (CSL JSON)**. Paste the result into CrispOffice's CSL JSON
+import tab. The plugin uses Zotero's own CSL converter. It skips selected
+child items, checks the 500-reference and 1 MiB UTF-8 limits before copying,
+and includes each item's Zotero URI as both its ID and a URI alias.
+
+The installed XPI runs JavaScript compiled from TypeScript. It needs neither
+Python nor Node. The optional CLI hosts below start Zotero with a temporary
+profile and the same JavaScript driver. They do not expose an HTTP endpoint.
+
+### Where the two applications meet
+
+| Task                    | CrispZotLib                                                                    | CrispOffice                                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Discover references     | Search SRU, OAI-PMH and IxTheo, resolve identifiers and import into Zotero     | Search a local Zotero library or the web API, or import CSL JSON                                |
+| Cite in a document      | Export selected CSL records with profile-specific Zotero URIs                  | Store citation metadata and URIs, edit citations and bibliographies, handle Word and ODT fields |
+| Move research materials | Archive a dedicated CLI library with memberships, files, notes and annotations | Insert selected notes and annotations into a document                                           |
+
+The [CrispOffice importer](https://github.com/CrispStrobe/CrispOffice/blob/9e6ea8242de69c4e8f28af2a0dcb04d67b55d7e3/packages/quds_office_editor/lib/src/embed/word_zotero_format.dart)
+accepts a CSL array. The [Zotero client](https://github.com/CrispStrobe/CrispOffice/blob/9e6ea8242de69c4e8f28af2a0dcb04d67b55d7e3/packages/quds_office_engine/lib/src/zotero/zotero_client.dart)
+handles connected access separately. A pasted reference works offline. Refresh
+requires access to the matching library. A restored CLI library keeps item keys
+but may have a different local user identity. Use the original desktop selection
+for citations that must link back to that desktop profile.
+
 ## Run Zotero without a desktop
 
-The CLI runs the built plugin inside real Zotero 11 in headless mode. It requires
-Python 3.10+ (standard library only) and a Zotero executable. Tested with the
-official Linux x86-64 build. Build once with `npm ci && npm run build`.
+Build once with `npm ci && npm run build`. Both launchers use the official
+Zotero executable. Tested with Zotero 11 on Linux x86-64.
+
+### Node launcher
+
+Use Node 24.2+ and the project dependencies. Managed reads require the Linux
+`flock` utility and an existing CLI library. The Node and Python hosts take
+the same exclusive lock. The smoke test uses a disposable library.
+
+```sh
+export ZOTERO_BIN=/path/to/zotero
+node scripts/zotero-cli.mjs smoke
+node scripts/zotero-cli.mjs search --endpoint dnb --title Kafka --limit 2
+node scripts/zotero-cli.mjs resolve 10.1038/nphys1170 --format ris
+node scripts/zotero-cli.mjs search --protocol oai --endpoint dnb --replay test/fixtures/dnb-oai-listrecords.xml
+node scripts/zotero-cli.mjs --library ./research collections
+node scripts/zotero-cli.mjs --library ./research list --query Kafka
+node scripts/zotero-cli.mjs --library ./research attachments
+node scripts/zotero-cli.mjs --library ./research csl --collection "$collection_key" > references.json
+```
+
+### Python launcher
+
+Python 3.10+ (standard library only) supports these commands and also manages
+library creation, writes, streaming ZIP export and verified restore. Use the
+same `csl` command with either launcher for identical reference metadata.
 
 ```sh
 export ZOTERO_BIN=/path/to/zotero
@@ -212,6 +262,8 @@ python3 scripts/zotero-cli.py --library ./restored list
 python3 scripts/zotero-cli.py --library ./restored attachments
 ```
 
+CrispOffice can read the optional `csl` map in new archives. It contains Zotero-generated citations keyed by the original item key and includes the source library identity. It is separate from the metadata used for restore.
+
 The archive contains a UTF-8 `manifest.json` and stored files indexed by
 attachment key. It preserves bibliographic metadata, item and collection keys,
 collection hierarchy, memberships, attachment keys and parent relationships.
@@ -227,11 +279,15 @@ reopens it in a second process and compares metadata, memberships and file
 hashes. Only then does it publish the library and return `verified: true`.
 Neither command overwrites an existing destination.
 
-This format covers active CLI-managed records and their attachments. It excludes
-trash, profiles, credentials and sync state. Unsupported items such as standalone
-notes, annotations and web snapshots stop export. The ZIP is unencrypted.
-Use trusted archives and protect them like the original library. Version 1 uses
-uncompressed ZIP entries and limits the JSON manifest to 64 MiB.
+Libraries with child notes or PDF annotations use version 2. Restore checks
+their parent keys, note HTML and annotation metadata, including highlight
+positions. Use `--include-linked` for annotated linked PDFs. Export stops if
+the annotated PDF cannot be packaged. Other libraries still use version 1.
+
+Both formats use uncompressed ZIP entries and limit the JSON manifest to
+64 MiB. Trash, profiles, credentials and sync state are excluded. Standalone
+notes, embedded note images and web snapshots stop export. The ZIP is
+unencrypted. Use trusted archives and protect them like the original library.
 
 Run the portable roundtrip alone with
 `python3 test/live/zotero_cli_test.py RealZotero.test_portable_library -v`.

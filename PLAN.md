@@ -25,7 +25,11 @@ Repos (siblings under `~/code`):
 - [x] CLI-5 — Attach stored or linked files and audit availability. Verified in Zotero 11 that the stored copy survived moving the library and the link broke after renaming its source.
 - [x] CLI-6 — Preview and add unique existing DOI matches with --add-existing. Skip ambiguous matches and leave duplicates unchanged by default.
 - [x] CLI-7 — Export and restore versioned ZIP libraries. Verify collection and item keys, memberships and stored attachment bytes after reopening in Zotero 11. Report skipped links and optionally package accessible links as copies.
-- [ ] CLI-8 — Extend the portable format to child notes and PDF annotations. Verify parent keys, annotation positions and text against a new Zotero process.
+- [x] CLI-8 — Extend the portable format to child notes and PDF annotations. Verify parent keys, annotation positions and text against a new Zotero process.
+- [x] CLI-9 — Share the JavaScript driver and profile settings between a Node read launcher and the Python host. Export native CSL from the plugin menu and both hosts for CrispOffice.
+- [x] CLI-10 — Add Node catalog search and resolver commands. Compare SRU BibTeX and a 50-record OAI replay across both hosts. Keep archive validation and streaming restore in one implementation.
+- [ ] CLI-11 — Qualify copy, paste and citation refresh in the full CrispOffice editor against the original Zotero desktop profile. Check restored-library identity separately.
+- [ ] CLI-12 — Evaluate a Node write host on Linux and macOS with interruption and cross-host locking tests. Require version 1 and 2 archive compatibility before moving any restore code.
 
 ## Phase 0 — Baseline (DONE)
 
