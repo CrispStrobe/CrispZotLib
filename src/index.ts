@@ -1,5 +1,8 @@
 // src/index.ts
-import { importIdentity } from "./modules/librarySearch/importIdentity";
+import {
+  importIdentity,
+  planImports,
+} from "./modules/librarySearch/importIdentity";
 import { ensureEnvironment } from "./polyfills";
 import { BasicTool } from "zotero-plugin-toolkit";
 import {
@@ -47,6 +50,7 @@ if (!(Zotero as any)[config.addonInstance]) {
   (Zotero as any)[config.addonInstance] = {
     search: LibrarySearchIntegration.executeSearch,
     importIdentity,
+    planImports,
     importRecords: LibrarySearchIntegration.importToZotero,
     resolveIdentifier,
     formatRecordBibtex,

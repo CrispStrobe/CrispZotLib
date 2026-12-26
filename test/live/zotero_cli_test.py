@@ -43,6 +43,76 @@ class RealZotero(unittest.TestCase):
             self.assertEqual(found["total"], 1)
             self.assertEqual(found["records"][0]["key"], first["records"][0]["key"])
 
+    def test_collection_preview_and_readback(self):
+        with tempfile.TemporaryDirectory() as work:
+            args = ["--library", str(Path(work) / "library")]
+            collection = json.loads(cli(*args, "create-collection", "Sermons"))[
+                "collection"
+            ]
+            self.assertIn(
+                collection, json.loads(cli(*args, "collections"))["collections"]
+            )
+            target = ["--collection", collection["key"]]
+            source = Path(work) / "input.json"
+            source.write_text(
+                json.dumps(
+                    [
+                        {"title": "Selected sermons", "doi": "10.1234/sermon"},
+                        {"title": "Selected sermons", "doi": "10.1234/other"},
+                        {"title": "Duplicate", "doi": "10.1234/SERMON"},
+                    ]
+                )
+            )
+            batch = [*args, "import", str(source), *target]
+            preview = json.loads(cli(*batch, "--dry-run"))
+            self.assertEqual(preview["wouldImport"], 2)
+            self.assertEqual(preview["review"][0]["row"], 2)
+            self.assertEqual(len(preview["skipped"]), 1)
+            saved = json.loads(cli(*batch))
+            self.assertEqual(saved["saved"], 2)
+            self.assertEqual(saved["review"], preview["review"])
+            found = json.loads(cli(*args, "list", *target))
+            self.assertEqual(found["total"], 2)
+            for record in found["records"]:
+                self.assertIn(collection["key"], record["collections"])
+
+    def test_existing_doi_membership_and_attachment_relocation(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            library = root / "library"
+
+            def invoke(*args):
+                return json.loads(cli("--library", str(library), *args))
+
+            source = root / "records.json"
+            source.write_text(
+                json.dumps([{"title": "Sermon", "doi": "10.1234/sermon"}])
+            )
+            first = invoke("create-collection", "First")["collection"]["key"]
+            item = invoke("import", str(source), "--collection", first)["records"][0][
+                "key"
+            ]
+            second = invoke("create-collection", "Second")["collection"]["key"]
+            args = ("import", str(source), "--collection", second, "--add-existing")
+            self.assertEqual(invoke(*args, "--dry-run")["wouldAdd"], [item])
+            self.assertEqual(invoke(*args)["addedToCollection"], [item])
+            self.assertEqual(invoke(*args)["addedToCollection"], [])
+            file = root / "notes.txt"
+            file.write_text("Portability check")
+            invoke("attach", item, str(file))
+            invoke("attach", item, str(file), "--link")
+            library = library.rename(root / "moved")
+            file.rename(root / "moved.txt")
+            audit = invoke("attachments", "--key", item)
+            self.assertEqual(audit["missing"], 1)
+            self.assertEqual(
+                {a["mode"]: a["available"] for a in audit["attachments"]},
+                {"linked": False, "stored": True},
+            )
+            records = invoke("list", "--collection", second)["records"]
+            self.assertEqual([r["key"] for r in records], [item])
+            self.assertEqual(set(records[0]["collections"]), {first, second})
+
     def test_marc_to_bibtex(self):
         bib = cli(
             "search",

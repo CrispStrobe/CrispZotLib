@@ -213,9 +213,34 @@ def main():
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
     )
-    commands.add_parser(
+    commands.add_parser("collections")
+    attach = commands.add_parser("attach", help="Copy a local file into a managed item")
+    attach.add_argument("key")
+    attach.add_argument("file", type=Path)
+    attach.add_argument(
+        "--link",
+        action="store_true",
+        help="Link the original path instead of storing a copy",
+    )
+    audit = commands.add_parser("attachments", help="Check attachment availability")
+    audit.add_argument("--key", help="Restrict to a parent item key")
+    commands.add_parser("create-collection").add_argument("name")
+    importer = commands.add_parser(
         "import", help="Import catalog records and return Zotero JSON"
-    ).add_argument("file")
+    )
+    importer.add_argument("file")
+    importer.add_argument(
+        "--add-existing",
+        action="store_true",
+        help="Add unique existing DOI matches to the selected collection",
+    )
+    importer.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Report duplicates and title matches without saving items",
+    )
+    for cmd in (listing, importer):
+        cmd.add_argument("--collection", help="Stable Zotero collection key")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("identifier")
     search = commands.add_parser("search")
@@ -239,17 +264,48 @@ def main():
     search.add_argument("--start", type=int, default=1)
     args = parser.parse_args()
     request = {"command": args.command}
-    if args.library and args.command not in ("import", "list"):
-        parser.error("--library is only valid for import and list")
-    if args.command == "list":
-        if not args.library:
-            parser.error("list requires --library")
+    managed_commands = (
+        "list",
+        "collections",
+        "create-collection",
+        "attach",
+        "attachments",
+    )
+    if args.library and args.command not in (*managed_commands, "import"):
+        parser.error("--library is only valid for library commands")
+    if args.command in managed_commands and not args.library:
+        parser.error("This command requires --library")
+    if getattr(args, "collection", None) is not None:
+        key = args.collection.strip().upper()
+        if not args.library or not key:
+            parser.error("--collection requires --library and a non-empty key")
+        request["collection"] = key
+    if args.command in ("attach", "attachments"):
+        if args.key is not None:
+            request["key"] = args.key.strip().upper()
+            if not request["key"]:
+                parser.error("Empty item key")
+        if args.command == "attach":
+            path = args.file.expanduser().resolve(strict=True)
+            if not path.is_file() or path.is_relative_to(args.library.resolve()):
+                parser.error("Choose a regular file outside the managed library")
+            request.update(file=str(path), link=args.link)
+    elif args.command == "create-collection":
+        request["name"] = args.name.strip()
+        if not request["name"]:
+            parser.error("A collection name is required")
+    elif args.command == "collections":
+        pass
+    elif args.command == "list":
         request["query"] = args.query
     elif args.command == "smoke":
         request["records"] = json.loads(
             (ROOT / "test/fixtures/parity/records.json").read_text(encoding="utf-8")
         )
     elif args.command == "import":
+        if args.add_existing and not args.collection:
+            parser.error("--add-existing requires --collection")
+        request["addExisting"] = args.add_existing
         raw = (
             json.load(sys.stdin)
             if args.file == "-"
@@ -257,6 +313,7 @@ def main():
         )
         request["records"] = import_records(raw)
         request["deduplicate"] = bool(args.library)
+        request["dryRun"] = args.dry_run
     elif args.command == "resolve":
         request["identifier"] = args.identifier
     else:
@@ -292,7 +349,11 @@ def main():
             )
     if getattr(args, "format", "json") != "json":
         request["format"] = args.format
-    with managed_library(args.library, args.command == "import") as directory:
+    with managed_library(
+        args.library,
+        args.command == "create-collection"
+        or (args.command == "import" and not args.dry_run and not args.collection),
+    ) as directory:
         data = launch(
             args.zotero, args.xpi, request, args.timeout, args.verbose, directory
         )

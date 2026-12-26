@@ -63,3 +63,16 @@ it("checks write permission before saving", async () => {
   ).rejects.toThrow("read-only");
   expect(saved).toHaveLength(0);
 });
+it("uses the CLI destination independently of the visible selection", async () => {
+  const { saved, select, pane } = setup();
+  await LibrarySearchIntegration.importToZotero(records, {
+    libraryID: 1,
+    collection: { libraryID: 1, id: 89, name: "Sermons" },
+  });
+  expect(select).not.toHaveBeenCalled();
+  expect(pane.selectItems).not.toHaveBeenCalled();
+  for (const item of saved) {
+    expect(item.libraryID).toBe(1);
+    expect(item.setCollections).toHaveBeenCalledWith([89]);
+  }
+});

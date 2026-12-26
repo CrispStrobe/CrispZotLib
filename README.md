@@ -146,6 +146,60 @@ XML replay substitutes the catalogue response. Zotero itself can still make
 background requests. Use `--verbose` before the command for diagnostics.
 Logs may contain full records and search terms.
 
+### Collections and import previews
+
+Use the key returned by `create-collection` or `collections`. Keys distinguish
+collections that share a name. The following example uses a shell variable.
+
+```sh
+zlib() { python3 scripts/zotero-cli.py --library ./research "$@"; }
+key=$(zlib create-collection "Medieval sermons" | python3 -c 'import json,sys; print(json.load(sys.stdin)["collection"]["key"])')
+zlib collections
+zlib import books.json --collection "$key" --dry-run
+zlib import books.json --collection "$key"
+zlib list --collection "$key"
+```
+
+A preview saves no items. It reports `wouldImport`, `skipped` for identifier
+duplicates, and `review` for matching titles after Unicode normalization,
+case folding to lowercase and whitespace cleanup. Title matches remain eligible
+for import. A match refers to an existing Zotero key or a one-based input row
+such as `input:2`. Duplicate checks cover the whole managed library. By default,
+existing items are left in their current collections. Unknown keys fail the command.
+A preview with `--library` requires an existing managed library.
+
+To add matching library items to another collection, preview and then
+apply the same batch with `--add-existing`:
+
+```sh
+zlib import books.json --collection "$key" --add-existing --dry-run
+zlib import books.json --collection "$key" --add-existing
+```
+
+Only unique DOI matches qualify. The preview lists their item keys in
+`wouldAdd`. The import returns `addedToCollection`. Existing memberships
+and metadata are preserved. Multiple matches for one DOI are reported
+in `ambiguous` and left unchanged. ISBN and title matches never cause a
+membership change. New records in the same batch are imported as usual.
+
+### Local attachments
+
+Use a parent item key from `zlib list`. Each attach command creates a new
+child attachment. Choose one storage mode per file.
+
+```sh
+zlib attach "$item_key" ./paper.pdf
+zlib attach "$item_key" ./notes.txt --link
+zlib attachments --key "$item_key"
+zlib attachments
+```
+
+The default stores a copy in the managed library. A link depends on the
+original file staying at its resolved path. The audit reports file availability
+and a missing count without fetching URL attachments. A URL has unknown
+availability (`null`). The source must be a regular file outside the library.
+Close Zotero before relocating the entire managed directory.
+
 Run `python3 test/live/zotero_cli_test.py -v` for database and capture tests.
 Set `LIVE_PROBE=1` to also query DNB directly. These tests are separate from CI.
 
