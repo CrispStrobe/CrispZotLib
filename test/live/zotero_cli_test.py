@@ -223,83 +223,130 @@ class RealZotero(unittest.TestCase):
                 self.assertEqual(ref["uris"], [ref["id"]])
                 self.assertTrue(ref["type"] and ref["title"])
 
-    def test_child_notes_and_annotations(self):
+    def _seed_research_archive(self, root):
         import runpy
 
         cli_api = runpy.run_path(str(ROOT / "scripts/zotero-cli.py"))
+        source = root / "source"
+        archive = root / "research.zip"
+        timestamp = "2025-01-02T03:04:05Z"
+        base = {
+            "version": 0,
+            "dateAdded": timestamp,
+            "dateModified": timestamp,
+            "tags": [],
+            "relations": {},
+        }
+        record = {
+            **base,
+            "key": "BBBBBBBB",
+            "itemType": "book",
+            "title": "Sermons",
+            "collections": [],
+            "creators": [],
+        }
+        attachment = {
+            **base,
+            "key": "CCCCCCCC",
+            "itemType": "attachment",
+            "parentItem": record["key"],
+            "title": "Page",
+            "linkMode": "imported_file",
+            "contentType": "application/pdf",
+            "charset": "",
+            "filename": "page.pdf",
+        }
+        note = {
+            **base,
+            "key": "DDDDDDDD",
+            "itemType": "note",
+            "parentItem": record["key"],
+            "note": "<p>Text <em>and</em> interpretation</p>",
+        }
+        annotation = {
+            **base,
+            "key": "EEEEEEEE",
+            "itemType": "annotation",
+            "parentItem": attachment["key"],
+            "annotationType": "highlight",
+            "annotationText": "Selected text",
+            "annotationComment": "Compare the other witness",
+            "annotationAuthorName": "",
+            "annotationColor": "#ffd400",
+            "annotationPageLabel": "1",
+            "annotationSortIndex": "00000|000000|00000",
+            "annotationPosition": '{"pageIndex":0,"rects":[[10,20,90,35]]}',
+        }
+        with cli_api["managed_library"](source, True) as data:
+            folder = data / "storage" / attachment["key"]
+            folder.mkdir(parents=True)
+            (folder / "page.pdf").write_bytes(sample_pdf())
+            cli_api["launch"](
+                os.environ.get("ZOTERO_BIN", "zotero"),
+                ROOT / ".scaffold/build/library-search.xpi",
+                {
+                    "command": "restore",
+                    "records": [record],
+                    "collections": [],
+                    "attachments": [attachment],
+                    "notes": [note],
+                    "annotations": [annotation],
+                },
+                90,
+                False,
+                data,
+            )
+        cli("--library", str(source), "export", str(archive))
+        return archive, note, annotation
+
+    @unittest.skipUnless(os.environ.get("CRISPZOT_DART_BIN"), "Native Dart host required")
+    def test_cross_host_restore_identities(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import portable_library
+
+        hosts = [
+            [os.environ["CRISPZOT_DART_BIN"]],
+            [sys.executable, "scripts/zotero-cli.py"],
+            ["node", "scripts/zotero-cli.mjs"],
+        ]
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            source = root / "source"
-            archive = root / "research.zip"
+            previous, _, _ = self._seed_research_archive(root)
+            shutil.rmtree(root / "source")
+            seen = set()
+            for index, host in enumerate(hosts):
+                library = root / f"library-{index}"
+                target = root / f"export-{index}.zip"
+
+                def run(*args):
+                    return json.loads(subprocess.check_output(
+                        [*host, "--library", library, *args], cwd=ROOT, text=True
+                    ))
+
+                before = portable_library.unpack(previous)
+                seen.add(before["csl"]["BBBBBBBB"]["id"])
+                summary = run("restore", previous)
+                self.assertTrue(summary["verified"])
+                self.assertEqual(summary["citationIdentities"],
+                                 {"added": [], "missing": [], "changed": ["BBBBBBBB"]})
+                run("export", target)
+                self.assertTrue(run("verify", target)["libraryFilesChecked"])
+                after = portable_library.unpack(target)
+                ref = after["csl"]["BBBBBBBB"]
+                self.assertNotIn(ref["id"], seen)
+                self.assertEqual(ref["uris"], [ref["id"]])
+                self.assertEqual(portable_library.compare_archives(previous, target)["changes"],
+                                 {"csl": {"added": [], "removed": [],
+                                          "changed": {"BBBBBBBB": ["id", "uris"]}}})
+                previous = target
+                shutil.rmtree(library)
+
+    def test_child_notes_and_annotations(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive, note, annotation = self._seed_research_archive(root)
             restored = root / "new"
-            timestamp = "2025-01-02T03:04:05Z"
-            base = {
-                "version": 0,
-                "dateAdded": timestamp,
-                "dateModified": timestamp,
-                "tags": [],
-                "relations": {},
-            }
-            record = {
-                **base,
-                "key": "BBBBBBBB",
-                "itemType": "book",
-                "title": "Sermons",
-                "collections": [],
-                "creators": [],
-            }
-            attachment = {
-                **base,
-                "key": "CCCCCCCC",
-                "itemType": "attachment",
-                "parentItem": record["key"],
-                "title": "Page",
-                "linkMode": "imported_file",
-                "contentType": "application/pdf",
-                "charset": "",
-                "filename": "page.pdf",
-            }
-            note = {
-                **base,
-                "key": "DDDDDDDD",
-                "itemType": "note",
-                "parentItem": record["key"],
-                "note": "<p>Text <em>and</em> interpretation</p>",
-            }
-            annotation = {
-                **base,
-                "key": "EEEEEEEE",
-                "itemType": "annotation",
-                "parentItem": attachment["key"],
-                "annotationType": "highlight",
-                "annotationText": "Selected text",
-                "annotationComment": "Compare the other witness",
-                "annotationAuthorName": "",
-                "annotationColor": "#ffd400",
-                "annotationPageLabel": "1",
-                "annotationSortIndex": "00000|000000|00000",
-                "annotationPosition": '{"pageIndex":0,"rects":[[10,20,90,35]]}',
-            }
-            with cli_api["managed_library"](source, True) as data:
-                folder = data / "storage" / attachment["key"]
-                folder.mkdir(parents=True)
-                (folder / "page.pdf").write_bytes(sample_pdf())
-                cli_api["launch"](
-                    os.environ.get("ZOTERO_BIN", "zotero"),
-                    ROOT / ".scaffold/build/library-search.xpi",
-                    {
-                        "command": "restore",
-                        "records": [record],
-                        "collections": [],
-                        "attachments": [attachment],
-                        "notes": [note],
-                        "annotations": [annotation],
-                    },
-                    90,
-                    False,
-                    data,
-                )
-            cli("--library", str(source), "export", str(archive))
             summary = json.loads(
                 cli("--library", str(restored), "restore", str(archive))
             )

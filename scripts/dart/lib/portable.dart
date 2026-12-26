@@ -245,5 +245,22 @@ Future<String> restoreLibrary(String file, String data, Invoke invoke) async {
     }
   }
   await _verifyFiles(doc, data);
-  return jsonEncode({..._report(doc), 'verified': true});
+  final before = doc['csl'] as _Row,
+      after = actual['csl'] as _Row? ?? <String, dynamic>{};
+  final identities = {
+    'changed':
+        before.keys
+            .where(
+              (k) => after.containsKey(k) && before[k]['id'] != after[k]['id'],
+            )
+            .toList()
+          ..sort(),
+    'added': after.keys.where((k) => !before.containsKey(k)).toList()..sort(),
+    'missing': before.keys.where((k) => !after.containsKey(k)).toList()..sort(),
+  };
+  return jsonEncode({
+    ..._report(doc),
+    'verified': true,
+    'citationIdentities': identities,
+  });
 }

@@ -383,6 +383,31 @@ reopens it in a second process and compares metadata, memberships and file
 hashes. Only then does it publish the library and return `verified: true`.
 Neither command overwrites an existing destination.
 
+**Citation identity after restore.** The `citationIdentities` object lists
+item keys under `changed`, `added` and `missing` by comparing the embedded
+CSL with a fresh Zotero export. In a new local library the same item key can
+have a different user URI. For new citations run `--library restored csl`
+or export a new ZIP from the restored library. An older archive without CSL
+can report added identities. A missing identity does not invalidate the item
+or file restore. Existing document fields are left untouched.
+
+**Live interoperability test (optional Linux run).** Build the plugin and
+native Dart CLI above. Install libseccomp and point `CRISPZOT_REAL_BIN` at
+the actual Zotero executable. The test launcher denies new non-Unix sockets
+for Zotero and its children. The test creates temporary libraries, never
+opens a desktop profile, and fails if a local URI is reused, a record or
+attachment changes, or any CSL field except the identities changes.
+
+```sh
+export CRISPZOT_REAL_BIN=/path/to/zotero
+export ZOTERO_BIN="$PWD/test/live/zotero_offline.py"
+export CRISPZOT_DART_BIN="$PWD/scripts/dart/.dart_tool/zotero"
+CRISPZOT_LEAN=1 python3 test/live/zotero_cli_test.py RealZotero.test_cross_host_restore_identities -v
+```
+
+The optional lean setting lowers JIT and content-process usage in the
+disposable profiles. No GitHub Actions job launches Zotero for this test.
+
 Libraries with child notes or PDF annotations use version 2. Restore checks
 their parent keys, note HTML and annotation metadata, including highlight
 positions. Use `--include-linked` for annotated linked PDFs. Export stops if

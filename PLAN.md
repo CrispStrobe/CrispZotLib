@@ -30,12 +30,13 @@ Repos (siblings under `~/code`):
 - [x] CLI-10 — Add Node catalog search and resolver commands. Compare SRU BibTeX and a 50-record OAI replay across both hosts. Keep archive validation and streaming restore in one implementation.
 - [ ] CLI-11 — Qualify copy, paste and citation refresh in the full CrispOffice editor against the original Zotero desktop profile. Check restored-library identity separately.
 - [x] CLI-12 — Add Node managed imports, dry runs, DOI membership changes, collection creation and local attachments on Linux. Test failure cleanup, timeouts and shared locking with an offline process fixture.
-- [ ] CLI-13 — Qualify Node writes with real network-isolated Zotero and evaluate macOS lock support. Keep the streamed Python archive path until compatible ZIP v1 and v2 restores are verified.
+- [ ] CLI-13 — Linux Node restores verified with real isolated Zotero. Evaluate macOS locking and test import, link and duplicate handling live on both platforms.
 - [x] CLI-14 — Verify portable ZIPs and optionally compare stored library files without launching Zotero. Validate CSL identities and order nested collections in linear time.
 - [x] CLI-15 — Add an offline comparison of two manifests with per-key metadata and membership differences.
 
 - [x] CLI-16 — Align the Python, TypeScript and Dart commands, ZIP v1/v2 readback, offline selection, native CSL and fallback references. Exercise the process contract locally with a mock driver.
-- [ ] CLI-17 — Extend CLI-13 with cross-host live restores into isolated Zotero profiles and compare regenerated citation identities. Check the Dart client against desktop builds.
+- [x] CLI-17 — Round-trip ZIP v1 and v2 through Dart, Python and TypeScript with network-isolated Zotero 11 on Linux. Report regenerated citation IDs by key. Test the CrispOffice process bridge against a restored library.
+- [ ] CLI-20 — Exercise the complete CrispOffice transfer dialog in a Linux desktop build and verify document refresh with an explicitly chosen library. Preserve existing citation bindings by default.
 
 - [x] CLI-18 — Native Dart Linux host for catalog and managed-library commands. Test disposable plugin injection, request parity, shared locking and timeout cleanup with mock processes.
 - [x] CLI-19 — Native Dart archive export, staged restore, verification, comparison and selection using the pinned CrispOffice engine. Mock readback and offline interoperability tests cover ZIP v1/v2. Live profile identity checks remain under CLI-17.

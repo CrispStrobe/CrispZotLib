@@ -417,7 +417,20 @@ export async function restore(
       "Readback mismatch in " + t,
     );
   verifyFiles(doc, data);
-  return { ...report(doc), verified: true };
+  const before = doc.csl,
+    after = actual.csl ?? {};
+  const citationIdentities = {
+    changed: Object.keys(before)
+      .filter((k) => after[k] && before[k].id !== after[k].id)
+      .sort(),
+    added: Object.keys(after)
+      .filter((k) => !before[k])
+      .sort(),
+    missing: Object.keys(before)
+      .filter((k) => !after[k])
+      .sort(),
+  };
+  return { ...report(doc), verified: true, citationIdentities };
 }
 
 function citations(doc: Row) {

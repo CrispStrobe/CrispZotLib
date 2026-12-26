@@ -115,6 +115,28 @@ class Contract(unittest.TestCase):
                 (library/"data/storage/FILE1234/text.pdf").write_bytes(b"edited")
                 self.invoke(host, *args, "verify", original, fail=True)
 
+    def test_missing_citation_does_not_hide_a_successful_restore(self):
+        # The mock stores native records but does not regenerate CSL.
+        with zipfile.ZipFile(self.fixture("source.zip")) as bundle:
+            doc = json.loads(bundle.read("manifest.json"))
+        uri = "http://zotero.org/users/local/abcDEFGH/items/BOOK1234"
+        doc["csl"] = {"BOOK1234": {
+            "id": uri, "uris": [uri], "type": "book", "title": "كتاب"
+        }}
+        archive = self.root / "source-csl.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("manifest.json", json.dumps(doc))
+            bundle.writestr("files/FILE1234", b"pdf")
+        for index, host in enumerate(HOSTS):
+            with self.subTest(host=host):
+                result = self.invoke(host, "--library", self.root / str(index),
+                                     "restore", archive)
+                self.assertTrue(result["verified"])
+                self.assertEqual(result["citationIdentities"], {
+                    "changed": [], "added": [], "missing": ["BOOK1234"]
+                })
+                self.assertNotIn(uri, json.dumps(result))
+
     def test_cross_host_restore_chain(self):
         original = current = self.fixture("start.zip", b"\x00PDF\xff")
         for index, host in enumerate(HOSTS):

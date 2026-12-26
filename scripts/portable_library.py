@@ -327,7 +327,17 @@ def restore(bundle, target, managed, invoke):
         with managed(stage, True) as data:
             doc = unpack(bundle.expanduser(), data)
             invoke(data, dict(command="restore", **{k: doc[k] for k in TABLES}))
-            verify(data, doc, invoke(data, {"command": "export"}))
+            actual = invoke(data, {"command": "export"})
+            verify(data, doc, actual)
+            before, after = doc.get("csl", {}), actual.get("csl", {})
+            identities = {
+                "changed": sorted(
+                    k for k in before.keys() & after.keys()
+                    if before[k]["id"] != after[k]["id"]
+                ),
+                "added": sorted(after.keys() - before.keys()),
+                "missing": sorted(before.keys() - after.keys()),
+            }
             target.mkdir(mode=0o700)
             try:
                 data.rename(target / "data")
@@ -337,7 +347,7 @@ def restore(bundle, target, managed, invoke):
                     (target / "data").rename(data)
                 target.rmdir()
                 raise
-    return dict(report(doc), verified=True)
+    return dict(report(doc), verified=True, citationIdentities=identities)
 
 
 def compare_archives(before, after):
