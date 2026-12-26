@@ -121,8 +121,25 @@ token back with `--token` for OAI. The server controls OAI page size. Search and
 resolve can also emit RIS or BibTeX. Import accepts the search JSON or an array
 of normalized records from CrispLibCat's `--format json`. Use `import -` for stdin.
 
-**Imports are temporary.** The CLI prints Zotero JSON after saving through
-Zotero's item API. Each run deletes its private profile and library on exit.
+Imports are temporary by default. To keep records between runs on Linux or macOS,
+use a new dedicated directory. Each invocation still runs with a fresh profile.
+
+```sh
+python3 scripts/zotero-cli.py --library ./research import books.json
+python3 scripts/zotero-cli.py --library ./research list --query Kafka
+python3 ../CrispLibCat/identifier_resolver.py PMC5334499 | python3 scripts/zotero-cli.py --library ./research import -
+```
+
+The first import creates the directory. The CLI refuses existing unmarked
+directories and locks the library during each operation. Never point it at
+desktop data. Back up the entire managed directory while Zotero is closed.
+Managed imports skip duplicate DOIs and validated book ISBNs, including
+equivalent ISBN-10 and ISBN-13 values. DOI takes precedence. Chapters with
+a shared ISBN are kept. Items without a usable identifier can be imported
+again. Saves are per item, so a failed batch may have saved some items.
+Inspect `list` before retrying. It returns Zotero JSON for inspection.
+Import expects catalog JSON, including CrispLibCat resolver output.
+
 Use the desktop plugin to save to your own collections. Only the temporary
 XPI copy receives the command driver. No command listener is installed.
 XML replay substitutes the catalogue response. Zotero itself can still make

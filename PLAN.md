@@ -1,4 +1,4 @@
-# PLAN — CrispZotLib / CrispLib / citer: get all three working at feature parity
+# PLAN — CrispZotLib / CrispLibCat / citer: get all three working at feature parity
 
 The catalog repository formerly named CrispLib is now **CrispLibCat**. Use that checkout for all catalog sync steps below.
 
@@ -10,11 +10,19 @@ Status legend: `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked/ne
 
 Repos (siblings under `~/code`):
 
-- **CrispZotLib** — TypeScript Zotero 7 plugin (this repo). Entry: `src/modules/librarySearch/`.
-- **CrispLib** — Python reference library (`sru_library.py`, `oai_pmh_library.py`, `ixtheo_library.py`, `identifier_resolver.py`).
+- **CrispZotLib** — TypeScript Zotero plugin with a Zotero 11 CLI (this repo). Entry: `src/modules/librarySearch/`.
+- **CrispLibCat** — Python reference library (`sru_library.py`, `oai_pmh_library.py`, `ixtheo_library.py`, `identifier_resolver.py`).
 - **citer** — Python Flask/Vercel citation tool (`lib/sru_client.py`, `lib/ixtheo_client.py`, identifier resolvers). SRU = DNB+BnF only; no OAI.
 
 ---
+
+## CLI integration roadmap (2026-12-26)
+
+- [x] CLI-1 — Merge #48, #49 and CrispLibCat #2. Keep the shared JSON record contract. Run Zotero 11 in a fresh profile by default.
+- [x] CLI-2 — Add a dedicated persistent library, exclusive access, duplicate checks and local search. Verify imports across separate Zotero processes using CrispLibCat JSON.
+- [ ] CLI-3 — Add collection selection by stable key and a dry-run report for ambiguous matches. Never write directly to desktop SQLite.
+- [ ] CLI-4 — Verify direct DNB retrieval on a network trusted by Zotero and rerun the live endpoint suite for #37. Keep full desktop and live tests opt-in.
+- [ ] CLI-5 — Compare attachment handling and linked-file portability before allowing managed-library export with files.
 
 ## Phase 0 — Baseline (DONE)
 

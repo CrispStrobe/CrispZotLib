@@ -52,6 +52,7 @@ async function execute(api, request) {
     }
     case "resolve":
       return { records: [await api.resolveIdentifier(request.identifier)] };
+    case "list":
     case "import":
     case "smoke":
       break;
@@ -65,9 +66,47 @@ async function execute(api, request) {
   );
   const items = () =>
     Zotero.Items.getAll(Zotero.Libraries.userLibraryID, true, false);
-  const before = new Set((await items()).map((item) => item.id));
-  const saved = await api.importRecords(request.records);
-  const added = (await items()).filter((item) => !before.has(item.id));
+  const existing = (await items()).filter((item) => item.isRegularItem());
+  if (request.command === "list") {
+    const query = request.query.trim().toLowerCase();
+    const records = existing
+      .sort((a, b) => a.id - b.id)
+      .map((item) => item.toJSON())
+      .filter((record) =>
+        [
+          record.title,
+          record.DOI,
+          record.ISBN,
+          ...(record.creators || []).map(
+            (c) => c.name || [c.firstName, c.lastName].join(" "),
+          ),
+        ].some((value) => value?.toLowerCase().includes(query)),
+      );
+    return { records, total: records.length };
+  }
+  const before = new Set(existing.map((item) => item.id));
+  const skipped = [];
+  if (request.deduplicate) {
+    const seen = new Set(
+      existing.map((item) => api.importIdentity(item.toJSON())).filter(Boolean),
+    );
+    request.records = request.records.filter((record) => {
+      const key = api.importIdentity(record);
+      if (!key) return true;
+      if (seen.has(key)) {
+        skipped.push({ title: record.title, identifier: key });
+        return false;
+      }
+      seen.add(key);
+      return true;
+    });
+  }
+  const saved = request.records.length
+    ? await api.importRecords(request.records)
+    : 0;
+  const added = (await items()).filter(
+    (item) => item.isRegularItem() && !before.has(item.id),
+  );
   if (added.length !== request.records.length || saved !== added.length)
     throw new Error(
       `Imported ${saved} of ${request.records.length} records, read back ${added.length}`,
@@ -99,5 +138,5 @@ async function execute(api, request) {
     )
       throw new Error("Unexpected saved metadata: " + JSON.stringify(book));
   }
-  return { buttons, saved, records };
+  return { buttons, saved, skipped, records };
 }

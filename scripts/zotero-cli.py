@@ -9,12 +9,52 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def launch(binary, xpi, request, timeout, verbose):
+@contextmanager
+def managed_library(directory, create):
+    """Lock a CLI-owned library. Never adopt a pre-existing user directory."""
+    if directory is None:
+        yield None
+        return
+    if os.name != "posix":
+        raise ValueError("Managed libraries require POSIX file locking")
+    import fcntl
+
+    path = directory.expanduser().absolute()
+    marker = path / ".crispzot-cli"
+    data = path / "data"
+    if create and not path.exists():
+        path.mkdir(mode=0o700, parents=True)
+        data.mkdir(mode=0o700)
+        with marker.open("x") as handle:
+            handle.write("CrispZotLib v1\n")
+    if (
+        path.is_symlink()
+        or marker.is_symlink()
+        or not marker.is_file()
+        or data.is_symlink()
+        or not data.is_dir()
+        or (data / "zotero.sqlite").is_symlink()
+    ):
+        raise ValueError(
+            "Expected a CLI-managed library. Use a new directory for the first import."
+        )
+    with marker.open() as handle:
+        if handle.read() != "CrispZotLib v1\n":
+            raise ValueError("Unsupported library marker")
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Library is in use") from exc
+        yield data
+
+
+def launch(binary, xpi, request, timeout, verbose, data_dir=None):
     with tempfile.TemporaryDirectory(prefix="crispzot-") as work:
         root = Path(work)
         profile = root / "profile"
@@ -53,7 +93,7 @@ def launch(binary, xpi, request, timeout, verbose):
                     content += b"\n" + driver
                 archive.writestr(name, content)
         prefs = {
-            "extensions.zotero.dataDir": str(root / "data"),
+            "extensions.zotero.dataDir": str(data_dir or root / "data"),
             "extensions.zotero.useDataDir": True,
             "extensions.zotero.httpServer.enabled": False,
             "extensions.zotero.firstRun": False,
@@ -113,6 +153,47 @@ def launch(binary, xpi, request, timeout, verbose):
         return data
 
 
+def import_records(raw):
+    """Accept normalized search results and CrispLibCat resolver output."""
+    if isinstance(raw, dict) and raw.get("source") in (
+        "crossref",
+        "ncbi",
+        "openlibrary",
+        "citoid",
+    ):
+        raw = [
+            dict(
+                raw,
+                publisher_name=raw.get("publisher"),
+                journal_title=raw.get("journal"),
+                document_type=raw.get("type"),
+                urls=[raw["url"]] if raw.get("url") else [],
+            )
+        ]
+    records = raw.get("records") if isinstance(raw, dict) else raw
+    if not isinstance(records, list) or not records:
+        raise ValueError("Expected a non-empty list of catalog records")
+    for index, record in enumerate(records, 1):
+        if (
+            not isinstance(record, dict)
+            or not isinstance(record.get("title"), str)
+            or not record["title"].strip()
+        ):
+            raise ValueError(f"Missing title in record {index}")
+        if "itemType" in record:
+            raise ValueError("Use catalog JSON, not exported Zotero items")
+        for field in ("isbn", "doi", "document_type"):
+            if record.get(field) is not None and not isinstance(record[field], str):
+                raise ValueError(f"Invalid {field} in record {index}")
+        for field in ("authors", "editors", "translators", "subjects", "urls"):
+            values = record.get(field, [])
+            if not isinstance(values, list) or not all(
+                isinstance(value, str) for value in values
+            ):
+                raise ValueError(f"Invalid {field} in record {index}")
+    return records
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zotero", default=os.environ.get("ZOTERO_BIN", "zotero"))
@@ -121,10 +202,19 @@ def main():
     )
     parser.add_argument("--timeout", type=int, default=90)
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument(
+        "--library",
+        type=Path,
+        help="Use a dedicated persistent CLI library for import or list",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("smoke")
+    listing = commands.add_parser("list", help="Read saved items in Zotero JSON")
+    listing.add_argument(
+        "--query", default="", help="Filter by title, creator, DOI or ISBN"
+    )
     commands.add_parser(
-        "import", help="Import into a temporary library and return Zotero JSON"
+        "import", help="Import catalog records and return Zotero JSON"
     ).add_argument("file")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("identifier")
@@ -149,7 +239,13 @@ def main():
     search.add_argument("--start", type=int, default=1)
     args = parser.parse_args()
     request = {"command": args.command}
-    if args.command == "smoke":
+    if args.library and args.command not in ("import", "list"):
+        parser.error("--library is only valid for import and list")
+    if args.command == "list":
+        if not args.library:
+            parser.error("list requires --library")
+        request["query"] = args.query
+    elif args.command == "smoke":
         request["records"] = json.loads(
             (ROOT / "test/fixtures/parity/records.json").read_text(encoding="utf-8")
         )
@@ -159,19 +255,8 @@ def main():
             if args.file == "-"
             else json.loads(Path(args.file).read_text(encoding="utf-8"))
         )
-        records = raw.get("records") if isinstance(raw, dict) else raw
-        if (
-            not isinstance(records, list)
-            or not records
-            or not all(
-                isinstance(r, dict)
-                and isinstance(r.get("title"), str)
-                and r["title"].strip()
-                for r in records
-            )
-        ):
-            parser.error("Expected a non-empty list of records with titles")
-        request["records"] = records
+        request["records"] = import_records(raw)
+        request["deduplicate"] = bool(args.library)
     elif args.command == "resolve":
         request["identifier"] = args.identifier
     else:
@@ -207,7 +292,10 @@ def main():
             )
     if getattr(args, "format", "json") != "json":
         request["format"] = args.format
-    data = launch(args.zotero, args.xpi, request, args.timeout, args.verbose)
+    with managed_library(args.library, args.command == "import") as directory:
+        data = launch(
+            args.zotero, args.xpi, request, args.timeout, args.verbose, directory
+        )
     print(
         data["output"]
         if "output" in data
