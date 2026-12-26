@@ -115,9 +115,11 @@ export async function resolveDoi(
     : j.title || "Untitled";
   rec.authors = (j.author || [])
     .map((a: any) =>
-      `${a.family || ""}, ${a.given || ""}`
-        .replace(/(^,\s*|,\s*$)/g, "")
-        .trim(),
+      !a.family && !a.given && a.literal
+        ? a.literal.trim()
+        : `${a.family || ""}, ${a.given || ""}`
+            .replace(/(^,\s*|,\s*$)/g, "")
+            .trim(),
     )
     .filter(Boolean);
   for (const k of [
@@ -176,8 +178,12 @@ async function resolveNcbi(
   timeoutMs: number,
 ): Promise<BiblioRecord> {
   const label = db === "pmc" ? "PMCID" : "PMID";
-  const pid = id.replace(/\D/g, "");
-  if (!pid) throw new Error(`${label} "${id}" has no digits`);
+  const pattern =
+    db === "pmc"
+      ? /^(?:PMCID[:\s]*)?(?:PMC)?([0-9]+)$/i
+      : /^(?:PMID[:\s]*)?([0-9]+)$/i;
+  const pid = pattern.exec(id.trim())?.[1];
+  if (!pid) throw new Error(`Invalid ${label}: ${id}`);
   const resp = await fetchWithTimeout(
     `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=${db}&id=${pid}&retmode=json`,
     { "User-Agent": USER_AGENT },
@@ -373,7 +379,7 @@ export async function resolveIdentifier(
       return resolveUrl(identifier, timeoutMs);
     default:
       throw new Error(
-        `Unrecognized identifier: "${identifier}". Pass type=doi|pmid|isbn|url to override detection.`,
+        `Unrecognized identifier: "${identifier}". Pass type=doi|pmid|pmcid|isbn|url to override detection.`,
       );
   }
 }

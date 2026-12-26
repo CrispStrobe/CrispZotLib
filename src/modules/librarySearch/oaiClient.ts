@@ -158,7 +158,7 @@ export class OAIClient {
     } catch (e: any) {
       console.error(`${logPrefix} Error: ${e.message}`);
       ztoolkit.log(`${logPrefix} Error: ${e.message}`, "error");
-      return [0, [], null]; // Return empty result on error
+      throw e;
     }
   }
 
@@ -302,12 +302,16 @@ export class OAIClient {
             `${logPrefix} OAI-PMH warning: badResumptionToken.`,
             "warn",
           );
-          return [0, [], null]; // Invalid token, stop here
+          throw new Error(oaiError);
         }
         // For other errors, log and throw
         console.error(`${logPrefix} OAI-PMH error: ${oaiError}`);
         ztoolkit.log(`${logPrefix} OAI-PMH error: ${oaiError}`, "error");
         throw new Error(`OAI-PMH error: ${oaiError}`);
+      }
+
+      if (!xmlDoc.querySelector("ListRecords, *|ListRecords")) {
+        throw new Error("Missing OAI-PMH ListRecords response");
       }
 
       // Extract records from this page (shared with the offline replay tests;
@@ -363,7 +367,7 @@ export class OAIClient {
         `${logPrefix} Error fetching/parsing ListRecords: ${e.message}`,
         "error",
       );
-      return [0, [], null]; // Return empty on error
+      throw e;
     }
   }
 

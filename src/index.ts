@@ -1,6 +1,12 @@
 // src/index.ts
 import { ensureEnvironment } from "./polyfills";
 import { BasicTool } from "zotero-plugin-toolkit";
+import {
+  LibrarySearchIntegration,
+  resolveIdentifier,
+  formatRecordBibtex,
+  formatRecordRis,
+} from "./modules/librarySearch";
 import Addon from "./addon";
 import { config } from "../package.json";
 import { setupErrorHandling } from "./errorHandling";
@@ -38,6 +44,11 @@ defineGlobal("ztoolkit", () => _globalThis.addon.data.ztoolkit);
 // 6. If nobody’s already put your API on `Zotero.LibrarySearch`, do so now
 if (!(Zotero as any)[config.addonInstance]) {
   (Zotero as any)[config.addonInstance] = {
+    search: LibrarySearchIntegration.executeSearch,
+    importRecords: LibrarySearchIntegration.importToZotero,
+    resolveIdentifier,
+    formatRecordBibtex,
+    formatRecordRis,
     openSearch: () => _globalThis.addon.hooks.onDialogEvents("openSearch"),
   };
   Object.defineProperty((Zotero as any)[config.addonInstance], "data", {

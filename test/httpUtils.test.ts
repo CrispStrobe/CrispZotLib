@@ -165,3 +165,19 @@ describe("fetchWithTimeout", () => {
     expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 });
+
+it("uses the current Zotero window when the sandbox lacks AbortController", async () => {
+  const Controller = globalThis.AbortController;
+  const fetchMock = vi.fn().mockResolvedValue({ status: 200 });
+  try {
+    vi.stubGlobal("AbortController", undefined);
+    vi.stubGlobal("Zotero", {
+      getMainWindow: () => ({ AbortController: Controller }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchWithTimeout("https://example.test");
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

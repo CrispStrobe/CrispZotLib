@@ -98,7 +98,39 @@ _(Searches IxTheo via HTML scraping and fetches details in the chosen format)_
 2.  Navigate into the directory: `cd CrispZotLib`
 3.  Install dependencies: `npm install`
 4.  Build the plugin: `npm run build`
-5.  The built `.xpi` file will be in the `build/` directory.
+5.  The built `.xpi` file will be at `.scaffold/build/library-search.xpi`.
+
+## Run Zotero without a desktop
+
+The CLI runs the built plugin inside real Zotero 11 in headless mode. It requires
+Python 3.10+ (standard library only) and a Zotero executable. Tested with the
+official Linux x86-64 build. Build once with `npm ci && npm run build`.
+
+```sh
+export ZOTERO_BIN=/path/to/zotero
+python3 scripts/zotero-cli.py smoke
+python3 scripts/zotero-cli.py search --endpoint dnb --title Kafka --limit 2 > books.json
+python3 scripts/zotero-cli.py import books.json
+python3 scripts/zotero-cli.py resolve 10.1038/nphys1170 --format ris
+python3 scripts/zotero-cli.py search --endpoint dnb --isbn 9783658310844 --format bibtex --replay test/fixtures/dnb-marcxml-response.xml
+python3 scripts/zotero-cli.py search --protocol oai --endpoint dnb --replay test/fixtures/dnb-oai-listrecords.xml
+```
+
+Search returns JSON with `records`, `total` and an optional `next` token. Pass the
+token back with `--token` for OAI. The server controls OAI page size. Search and
+resolve can also emit RIS or BibTeX. Import accepts the search JSON or an array
+of normalized records from CrispLibCat's `--format json`. Use `import -` for stdin.
+
+**Imports are temporary.** The CLI prints Zotero JSON after saving through
+Zotero's item API. Each run deletes its private profile and library on exit.
+Use the desktop plugin to save to your own collections. Only the temporary
+XPI copy receives the command driver. No command listener is installed.
+XML replay substitutes the catalogue response. Zotero itself can still make
+background requests. Use `--verbose` before the command for diagnostics.
+Logs may contain full records and search terms.
+
+Run `python3 test/live/zotero_cli_test.py -v` for database and capture tests.
+Set `LIVE_PROBE=1` to also query DNB directly. These tests are separate from CI.
 
 ### Testing
 
