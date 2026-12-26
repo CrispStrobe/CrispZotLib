@@ -127,7 +127,7 @@ function injectDarkModeCSS(win: Window) {
     }
 
     // Create a style element
-    const style = doc.createElement("style");
+    const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = "librarysearch-dark-mode-css";
     style.textContent = `
       /* Dark mode support for Library Search plugin */
@@ -164,12 +164,7 @@ function injectDarkModeCSS(win: Window) {
     `;
 
     // Add it to the document
-    if (doc.head) {
-      doc.head.appendChild(style);
-      ztoolkit.log("Injected dark mode CSS into main window");
-    } else {
-      ztoolkit.log("Could not find document head to inject CSS");
-    }
+    (doc.head ?? doc.documentElement)?.appendChild(style);
   } catch (e) {
     ztoolkit.log("Error injecting dark mode CSS:", e);
   }

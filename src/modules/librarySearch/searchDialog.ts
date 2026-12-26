@@ -845,8 +845,10 @@ export async function openSearchDialog(): Promise<void> {
               initialOaiToken,
             );
           } else {
-            dialogData.errorMessage = getString("search-dialog-no-results");
-            dialogHelper.window?.alert(getString("search-dialog-no-results"));
+            dialogData.errorMessage = getString(
+              success ? "search-dialog-no-results" : "search-dialog-error",
+            );
+            dialogHelper.window?.alert(dialogData.errorMessage);
           }
         } catch (error: any) {
           ztoolkit.log("Search error:", error);

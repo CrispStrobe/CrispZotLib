@@ -441,7 +441,13 @@ const CORPORATE_MARKERS =
  * - Corporate/single-token names -> single-field { name, fieldMode: 1 }
  */
 export function parseCreatorName(raw: string): ParsedCreatorName {
-  const name = (raw || "").trim();
+  // Strip explicit catalogue roles without removing bracketed names.
+  const name = (raw || "")
+    .replace(
+      /\s*\[(?:Verfasser(?:in)?|Herausgeber(?:in)?|Übersetzer(?:in)?|author|editor|translator)\]\s*$/i,
+      "",
+    )
+    .trim();
   if (!name) return { name: "", fieldMode: 1 };
   if (name.includes(",")) {
     const idx = name.indexOf(",");

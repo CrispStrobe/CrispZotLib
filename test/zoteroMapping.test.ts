@@ -108,3 +108,16 @@ describe("zotero formatter keeps previously-dropped data", () => {
     expect(z.extra).toContain("https://b.example/toc");
   });
 });
+
+it("cleans catalog roles without stripping bracketed names", () => {
+  const record = rec({
+    authors: ["Schmidt, Anna [Verfasser]", "[Anonymous]"],
+    editors: ["Weber, Klaus [Herausgeber]"],
+  });
+  const data = JSON.parse(formatRecord(record, "zotero"));
+  expect(data.creators).toMatchObject([
+    { firstName: "Anna", lastName: "Schmidt" },
+    { name: "[Anonymous]" },
+    { firstName: "Klaus", lastName: "Weber" },
+  ]);
+});

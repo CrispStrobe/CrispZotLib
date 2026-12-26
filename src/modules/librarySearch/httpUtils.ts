@@ -115,7 +115,11 @@ export async function fetchWithTimeout(
 
   for (let attempt = 0; ; attempt++) {
     if (outer?.aborted) throw outer.reason ?? new Error("Aborted");
-    const controller = new AbortController();
+    // Zotero 11 exposes fetch in its plugin sandbox but AbortController
+    // only in the main window. Resolve it per request as windows can close.
+    const Controller =
+      globalThis.AbortController ?? Zotero.getMainWindow().AbortController;
+    const controller = new Controller();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     // AbortSignal.any() is not available in every Zotero 7 runtime; link by hand.
     const onOuterAbort = () => controller.abort();

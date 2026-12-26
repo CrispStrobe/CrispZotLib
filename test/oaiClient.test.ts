@@ -183,4 +183,35 @@ describe("OAIClient", () => {
     expect(total).toBe(9);
     expect(next).toBe("tok-2");
   });
+  it("rejects a successful HTML response instead of reporting zero records", async () => {
+    fetchStub.mockResolvedValueOnce(
+      new Response("<html><body>Offline</body></html>"),
+    );
+    await expect(
+      new OAIClient("https://test.repo/oai").search("oai_dc"),
+    ).rejects.toThrow("Missing OAI-PMH");
+  });
+
+  it("keeps noRecordsMatch distinct from expired tokens and HTTP failures", async () => {
+    const client = new OAIClient("https://test.repo/oai");
+    const error = (code: string) =>
+      new Response(`<OAI-PMH><error code="${code}">details</error></OAI-PMH>`);
+    fetchStub
+      .mockResolvedValueOnce(error("noRecordsMatch"))
+      .mockResolvedValueOnce(error("badResumptionToken"))
+      .mockResolvedValueOnce(new Response("", { status: 403 }));
+    expect(await client.search("oai_dc")).toEqual([0, [], null]);
+    await expect(
+      client.search(
+        "oai_dc",
+        undefined,
+        undefined,
+        undefined,
+        {},
+        10,
+        "expired",
+      ),
+    ).rejects.toThrow("badResumptionToken");
+    await expect(client.search("oai_dc")).rejects.toThrow("403");
+  });
 });

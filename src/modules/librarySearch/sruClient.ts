@@ -265,7 +265,7 @@ export class SRUClient {
           `SRU response was not well-formed XML: ${(parseErrors[0].textContent || "").slice(0, 200)}`,
           "error",
         );
-        return [0, []];
+        throw new Error("Malformed SRU response");
       }
 
       const diagnostics = this.checkForDiagnostics(
@@ -304,9 +304,17 @@ export class SRUClient {
         nodeConst,
         xpathResultConst,
       );
-      const totalRecords = numberOfRecordsElement
-        ? parseInt(numberOfRecordsElement.textContent || "0", 10)
-        : 0;
+      const count = numberOfRecordsElement?.textContent?.trim();
+      if (
+        !count ||
+        !/^\d+$/.test(count) ||
+        (count === "0" && diagnostics.length)
+      ) {
+        throw new Error(
+          diagnostics.join("; ") || "Missing or invalid SRU numberOfRecords",
+        );
+      }
+      const totalRecords = Number(count);
       ztoolkit.log(`Found ${totalRecords} total records`);
 
       if (totalRecords === 0) return [0, []];
@@ -375,7 +383,7 @@ export class SRUClient {
     } catch (e: any) {
       ztoolkit.log(`SRU search error: ${e.message}`, "error");
       ztoolkit.log(`Stack: ${e.stack}`, "error");
-      return [0, []];
+      throw e;
     }
   }
 

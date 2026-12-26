@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { detectIdentifierType } from "../src/modules/librarySearch/identifierResolver";
+import {
+  resolveIdentifier,
+  detectIdentifierType,
+} from "../src/modules/librarySearch/identifierResolver";
 
 describe("detectIdentifierType", () => {
   it("detects bare DOIs", () => {
@@ -46,6 +49,25 @@ describe("identifier network resolvers", () => {
     vi.restoreAllMocks();
   });
 
+  it("does not concatenate unrelated NCBI identifiers", async () => {
+    for (const value of ["PMC12-34", "pmid:12 34"])
+      await expect(resolveIdentifier(value)).rejects.toThrow("Invalid");
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it("keeps CSL literal names and skips incomplete issued dates", async () => {
+    fetchStub.mockResolvedValueOnce(
+      Response.json({
+        author: [{ literal: "Library Consortium" }],
+        issued: { "date-parts": [[]] },
+        published: { "date-parts": [[2019]] },
+      }),
+    );
+    expect(await resolveIdentifier("10.1234/abc")).toMatchObject({
+      authors: ["Library Consortium"],
+      year: "2019",
+    });
+  });
   it("resolveDoi handles CSL-JSON success", async () => {
     fetchStub.mockResolvedValueOnce({
       ok: true,
