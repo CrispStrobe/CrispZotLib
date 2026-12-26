@@ -6,6 +6,8 @@ import os
 import re
 import tempfile
 import zipfile
+from collections import defaultdict, deque
+from contextlib import nullcontext
 from pathlib import Path
 
 FORMAT = "CrispZotLib/1"
@@ -47,23 +49,22 @@ def validate(doc):
         if len({key(r.get("key")) for r in rows}) != len(rows):
             raise ValueError(f"Duplicate key in {field}")
     # Parents must be saved before children. Reject cycles and unknown parents.
+    children = defaultdict(list)
+    for row in doc["collections"]:
+        if not isinstance(row.get("name"), str) or not row["name"].strip():
+            raise ValueError("Missing collection name")
+        parent = row.get("parent")
+        children[None if parent is None else key(parent)].append(row)
+    pending = deque(children[None])
     ordered = []
-    seen = set()
-    pending = doc["collections"]
     while pending:
-        remaining = []
-        for row in pending:
-            if not isinstance(row.get("name"), str) or not row["name"].strip():
-                raise ValueError("Missing collection name")
-            if row.get("parent") is None or key(row["parent"]) in seen:
-                ordered.append(row)
-                seen.add(row["key"])
-            else:
-                remaining.append(row)
-        if len(remaining) == len(pending):
-            raise ValueError("Invalid collection hierarchy")
-        pending = remaining
+        row = pending.popleft()
+        ordered.append(row)
+        pending.extend(children[row["key"]])
+    if len(ordered) != len(doc["collections"]):
+        raise ValueError("Invalid collection hierarchy")
     doc["collections"] = ordered
+    seen = {row["key"] for row in ordered}
     parents = set()
     for row in doc["records"]:
         if (
@@ -75,6 +76,25 @@ def validate(doc):
         ):
             raise ValueError("Invalid record or membership")
         parents.add(row["key"])
+    # Match the Dart reader's source identity checks. Never follow a URI.
+    csl = doc.get("csl", {})
+    if not isinstance(csl, dict) or not parents.issuperset(csl):
+        raise ValueError("Invalid citation index")
+    for ident, ref in csl.items():
+        if (
+            not isinstance(ref, dict)
+            or not isinstance(ref.get("title"), str)
+            or not isinstance(ref.get("type"), str)
+            or not isinstance(ref.get("id"), str)
+            or not re.fullmatch(
+                r"https?://(?:www\.)?zotero\.org/(?:users/(?:local/[a-zA-Z0-9]{8}|[1-9][0-9]*)|groups/[1-9][0-9]*)/items/"
+                + ident,
+                ref["id"],
+            )
+            or ref.get("uris") != [ref["id"]]
+            or "uri" in ref
+        ):
+            raise ValueError(f"Invalid citation identity for {ident}")
     files = set()
     used = parents.copy()
     for row in doc["attachments"] + doc["unresolved"]:
@@ -208,7 +228,17 @@ def pack(data, target, snapshot, include_linked=False):
     return report(doc)
 
 
-def unpack(bundle, data):
+def _unique_object(pairs):
+    result = {}
+    for name, value in pairs:
+        if name in result:
+            raise ValueError("Duplicate JSON field in library manifest")
+        result[name] = value
+    return result
+
+
+def unpack(bundle, data=None):
+    """Stream and check every entry. Only restore supplies a destination."""
     with zipfile.ZipFile(bundle) as archive:
         entries = archive.infolist()
         names = set(archive.namelist())
@@ -216,10 +246,17 @@ def unpack(bundle, data):
             "manifest.json" not in names
             or len(names) != len(entries)
             or archive.getinfo("manifest.json").file_size > LIMIT
-            or any(e.compress_type != zipfile.ZIP_STORED for e in entries)
+            or any(
+                e.compress_type != zipfile.ZIP_STORED
+                or e.file_size != e.compress_size
+                or e.flag_bits & 1
+                for e in entries
+            )
         ):
             raise ValueError("Invalid library archive")
-        doc = json.loads(archive.read("manifest.json"))
+        doc = json.loads(
+            archive.read("manifest.json"), object_pairs_hook=_unique_object
+        )
         validate(doc)
         if names != {"manifest.json"} | {"files/" + k for k in doc["sha256"]}:
             raise ValueError("Unexpected or missing archive entries")
@@ -227,9 +264,12 @@ def unpack(bundle, data):
             ident = row["key"]
             if ident not in doc["sha256"]:
                 continue
-            path = stored_path(data, row)
-            path.parent.mkdir(parents=True)
-            with archive.open("files/" + ident) as src, path.open("xb") as dst:
+            output = nullcontext()
+            if data is not None:
+                path = stored_path(data, row)
+                path.parent.mkdir(parents=True)
+                output = path.open("xb")
+            with output as dst, archive.open("files/" + ident) as src:
                 if transfer(src, dst) != doc["sha256"][ident]:
                     raise ValueError(f"Checksum mismatch for {ident}")
     return doc
@@ -248,11 +288,33 @@ def verify(data, doc, actual):
     for field in TABLES:
         if canonical(doc[field]) != canonical(actual.get(field, [])):
             raise ValueError(f"Zotero readback mismatch in {field}")
+    verify_files(data, doc)
+
+
+def verify_files(data, doc):
     for row in doc["attachments"]:
-        if row["key"] in doc["sha256"]:
-            with stored_path(data, row).open("rb") as src:
-                if transfer(src) != doc["sha256"][row["key"]]:
-                    raise ValueError("Restored file changed")
+        ident = row["key"]
+        if ident not in doc["sha256"]:
+            continue
+        path = stored_path(data, row)
+        if not path.is_file():
+            raise ValueError(f"Missing stored attachment {ident}")
+        with path.open("rb") as src:
+            if transfer(src) != doc["sha256"][ident]:
+                raise ValueError(f"Stored attachment changed: {ident}")
+
+
+def inspect_archive(bundle, data=None):
+    doc = unpack(bundle.expanduser())
+    if data is not None:
+        verify_files(data, doc)
+    return dict(
+        report(doc),
+        format=doc["format"],
+        citations=len(doc.get("csl", {})),
+        archiveVerified=True,
+        libraryFilesChecked=data is not None,
+    )
 
 
 def restore(bundle, target, managed, invoke):
@@ -276,3 +338,45 @@ def restore(bundle, target, managed, invoke):
                 target.rmdir()
                 raise
     return dict(report(doc), verified=True)
+
+
+def compare_archives(before, after):
+    """Compare verified archives by stable keys without printing library content."""
+    old, new = (unpack(path.expanduser()) for path in (before, after))
+
+    def index(doc, table):
+        if table in ("sha256", "csl"):
+            return doc.get(table, {})
+        return {row["key"]: row for row in doc[table]}
+
+    changes = {}
+    for table in (*TABLES, "unresolved", "sha256", "csl"):
+        left, right = index(old, table), index(new, table)
+        changed = {}
+        for ident in sorted(left.keys() & right.keys()):
+            if left[ident] == right[ident]:
+                continue
+            if table == "sha256":
+                changed[ident] = ["content"]
+                continue
+            a, b = left[ident], right[ident]
+            fields = sorted(
+                k
+                for k in a.keys() | b.keys()
+                if k not in a or k not in b or a[k] != b[k]
+            )
+            if (
+                table == "records"
+                and "collections" in fields
+                and sorted(a["collections"]) == sorted(b["collections"])
+            ):
+                fields.remove("collections")
+            if fields:
+                changed[ident] = fields
+        if changed or left.keys() != right.keys():
+            changes[table] = {
+                "added": sorted(right.keys() - left.keys()),
+                "removed": sorted(left.keys() - right.keys()),
+                "changed": changed,
+            }
+    return {"formats": [old["format"], new["format"]], "changes": changes}

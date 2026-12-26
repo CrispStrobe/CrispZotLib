@@ -263,6 +263,30 @@ and a missing count without fetching URL attachments. A URL has unknown
 availability (`null`). The source must be a regular file outside the library.
 Close Zotero before relocating the entire managed directory.
 
+### Verify an archive offline
+
+Only Python 3.10+ and the two Python scripts are needed. Both commands stream
+the archive without extracting files, starting Zotero or making requests.
+
+```sh
+python3 scripts/zotero-cli.py verify research.zip
+python3 scripts/zotero-cli.py --library ./restored verify research.zip
+```
+
+The first command checks the manifest, collection and child references, optional
+CSL identities and every stored file checksum. The second also locks the
+managed library and checks each archived file against its local copy. It leaves
+the database unopened. Extra local files and database metadata are outside
+this comparison. A failure returns a nonzero exit code. Check `unresolved` for
+external links omitted at export. A successful check does not authenticate
+the archive's creator.
+
+Run `python3 scripts/zotero-cli.py compare before.zip after.zip` to verify both
+archives and report added, removed and changed keys by table. Changed entries
+list field names only. Membership order is ignored. A file content change
+appears under `sha256`. Compare archives from the same library lineage. The
+command returns zero for valid inputs, even when differences are present.
+
 ### Portable library export and restore
 
 Use a new ZIP path outside the library and a **new directory** for the restore.

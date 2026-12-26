@@ -197,6 +197,14 @@ def main():
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
     )
+    commands.add_parser(
+        "verify", help="Verify ZIP and optional managed files offline"
+    ).add_argument("archive", type=Path)
+    compare = commands.add_parser(
+        "compare", help="Compare two verified archives offline"
+    )
+    compare.add_argument("before", type=Path)
+    compare.add_argument("after", type=Path)
     exporter = commands.add_parser("export", help="Pack a portable managed library")
     exporter.add_argument("archive", type=Path)
     exporter.add_argument(
@@ -258,6 +266,24 @@ def main():
     search.add_argument("--limit", type=int, default=10)
     search.add_argument("--start", type=int, default=1)
     args = parser.parse_args()
+    if args.command == "compare":
+        if args.library:
+            parser.error("compare accepts two ZIP files without --library")
+        import portable_library
+
+        print(
+            json.dumps(
+                portable_library.compare_archives(args.before, args.after), indent=2
+            )
+        )
+        return
+    if args.command == "verify":
+        import portable_library
+
+        with managed_library(args.library, False) as directory:
+            result = portable_library.inspect_archive(args.archive, directory)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     request = {"command": args.command}
     managed_commands = (
         "list",

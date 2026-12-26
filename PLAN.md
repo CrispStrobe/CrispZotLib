@@ -31,6 +31,8 @@ Repos (siblings under `~/code`):
 - [ ] CLI-11 — Qualify copy, paste and citation refresh in the full CrispOffice editor against the original Zotero desktop profile. Check restored-library identity separately.
 - [x] CLI-12 — Add Node managed imports, dry runs, DOI membership changes, collection creation and local attachments on Linux. Test failure cleanup, timeouts and shared locking with an offline process fixture.
 - [ ] CLI-13 — Qualify Node writes with real network-isolated Zotero and evaluate macOS lock support. Keep the streamed Python archive path until compatible ZIP v1 and v2 restores are verified.
+- [x] CLI-14 — Verify portable ZIPs and optionally compare stored library files without launching Zotero. Validate CSL identities and order nested collections in linear time.
+- [x] CLI-15 — Add an offline comparison of two manifests with per-key metadata and membership differences.
 
 ## Phase 0 — Baseline (DONE)
 

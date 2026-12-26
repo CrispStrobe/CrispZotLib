@@ -3,6 +3,7 @@
 import copy
 import json
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -111,6 +112,94 @@ class PortableLibrary(unittest.TestCase):
 
     def pack(self):
         return portable.pack(self.data, self.archive, self.snapshot)
+
+    def test_verify_without_zotero_or_extraction(self):
+        self.pack()
+        command = [
+            sys.executable,
+            str(Path(portable.__file__).with_name("zotero-cli.py")),
+            "--zotero",
+            str(self.root / "missing"),
+            "--xpi",
+            str(self.root / "absent.xpi"),
+        ]
+        initial = set(self.root.iterdir())
+        for library in ([], ["--library", str(self.data.parent)]):
+            result = json.loads(
+                subprocess.check_output(
+                    [*command, *library, "verify", str(self.archive)], cwd=self.root
+                )
+            )
+            self.assertTrue(result["archiveVerified"])
+            self.assertEqual(result["libraryFilesChecked"], bool(library))
+            self.assertEqual(result["files"], 1)
+        self.assertEqual(set(self.root.iterdir()), initial)
+        self.file.write_bytes(b"xyz")
+        with self.assertRaisesRegex(ValueError, "changed: BBBBBBBB"):
+            portable.inspect_archive(self.archive, self.data)
+        self.file.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing stored"):
+            portable.inspect_archive(self.archive, self.data)
+        self.assertTrue(portable.inspect_archive(self.archive)["archiveVerified"])
+
+    def test_duplicate_manifest_fields(self):
+        with zipfile.ZipFile(self.archive, "w") as archive:
+            archive.writestr(
+                "manifest.json", '{"format":"wrong","format":"CrispZotLib/1"}'
+            )
+        with self.assertRaisesRegex(ValueError, "Duplicate JSON"):
+            portable.inspect_archive(self.archive)
+
+    def test_citation_identity_matches_dart(self):
+        uri = "http://zotero.org/users/local/abcDEFGH/items/AAAAAAAA"
+        ref = {"id": uri, "uris": [uri], "type": "book", "title": "Test"}
+        self.snapshot["csl"] = {"AAAAAAAA": ref}
+        for change in (
+            {"uris": [uri + "x"]},
+            {"uri": uri},
+            {"id": uri[:-1] + "B"},
+            {"id": "https://example.org/items/AAAAAAAA"},
+        ):
+            self.snapshot["csl"]["AAAAAAAA"] = {**ref, **change}
+            with self.assertRaisesRegex(ValueError, "Invalid citation"):
+                self.pack()
+        self.snapshot["csl"]["AAAAAAAA"] = ref
+        self.pack()
+        self.assertEqual(portable.inspect_archive(self.archive)["citations"], 1)
+
+    def test_deep_reverse_order_collections(self):
+        self.snapshot["collections"] = [
+            {"key": f"{n:08d}", "name": str(n), "parent": f"{n - 1:08d}" if n else None}
+            for n in reversed(range(5000))
+        ]
+        self.snapshot["records"][0]["collections"] = ["00004999"]
+        self.pack()
+        rows = portable.unpack(self.archive)["collections"]
+        self.assertEqual(
+            [row["key"] for row in rows], [f"{n:08d}" for n in range(5000)]
+        )
+
+    def test_compare_verifies_and_reports_only_keys_and_fields(self):
+        row = self.snapshot["records"][0]
+        row["collections"] = ["CCCCCCCC", "DDDDDDDD"]
+        self.pack()
+        second = self.root / "second.zip"
+        row["collections"].reverse()
+        portable.pack(self.data, second, self.snapshot)
+        self.assertEqual(portable.compare_archives(self.archive, second)["changes"], {})
+        self.file.write_bytes(b"def")
+        row.update(title="Private title", collections=[])
+        third = self.root / "third.zip"
+        portable.pack(self.data, third, self.snapshot)
+        changes = portable.compare_archives(self.archive, third)["changes"]
+        self.assertEqual(
+            changes["records"]["changed"], {"AAAAAAAA": ["collections", "title"]}
+        )
+        self.assertEqual(changes["sha256"]["changed"], {"BBBBBBBB": ["content"]})
+        self.assertNotIn("Private title", json.dumps(changes))
+        third.write_bytes(b"truncated")
+        with self.assertRaises(zipfile.BadZipFile):
+            portable.compare_archives(self.archive, third)
 
     def test_roundtrip(self):
         self.pack()
