@@ -137,13 +137,14 @@ Zotero executable. Tested with Zotero 11 on Linux x86-64.
 Use any of these prefixes with the commands below. Put global options before
 the command. All three use the same plugin driver for Zotero operations.
 
-| Entry point                     | Runtime                                                            |
-| ------------------------------- | ------------------------------------------------------------------ |
-| `python3 scripts/zotero-cli.py` | Python 3.10+ standard library, streaming archive I/O               |
-| `node scripts/zotero-cli.mjs`   | Node 24.2+ with npm dependencies, native TypeScript archive module |
-| `dart scripts/zotero-cli.dart`  | Dart 3 with the Node host above, no Python                         |
+| Entry point                         | Runtime                                                            |
+| ----------------------------------- | ------------------------------------------------------------------ |
+| `python3 scripts/zotero-cli.py`     | Python 3.10+ standard library, streaming archive I/O               |
+| `node scripts/zotero-cli.mjs`       | Node 24.2+ with npm dependencies, native TypeScript archive module |
+| `dart scripts/zotero-cli.dart`      | Dart 3 with the Node host above, no Python                         |
+| `dart scripts/dart/bin/zotero.dart` | Native Dart 3.12+ on Linux, no Node or Python                      |
 
-The Dart entry point forwards arguments and streams without a shell. Dart
+The `scripts/zotero-cli.dart` entry point forwards arguments and streams without a shell. Dart
 callers can also import `ZoteroClient` and use `runJson` or `stream`. For
 standalone Dart archive processing without Node, use the
 [CrispOffice library engine](https://github.com/CrispStrobe/CrispOffice/blob/main/docs/zotero-support.md).
@@ -172,8 +173,8 @@ a mock process. This does not start Zotero or require a network connection.
 ### Native Dart launcher for Linux
 
 After building or obtaining the XPI, the native host runs the plugin directly
-in Zotero without a Node or Python runtime. It requires Dart 3.8+ to build,
-Linux `setsid`, `flock`, `cat` and `mkdir` at runtime. Keep the executable in
+in Zotero without a Node or Python runtime. It requires Dart 3.12+ to build,
+Linux util-linux and coreutils at runtime. Keep the executable in
 the location below so it can find the shared JavaScript driver and settings.
 Set `ZOTERO_BIN` or pass `--zotero PATH`. Use `--xpi FILE` for a prebuilt plugin.
 
@@ -185,12 +186,20 @@ export CRISPZOT_DART_BIN="$PWD/scripts/dart/.dart_tool/zotero"
 "$CRISPZOT_DART_BIN" --library research create-collection "Medieval"
 "$CRISPZOT_DART_BIN" --library research import books.json
 "$CRISPZOT_DART_BIN" --library research csl > references.json
+"$CRISPZOT_DART_BIN" --library research export research.zip
+"$CRISPZOT_DART_BIN" verify research.zip
+"$CRISPZOT_DART_BIN" --library restored restore research.zip
+"$CRISPZOT_DART_BIN" --library restored verify research.zip
 ```
 
 For development, run `dart scripts/dart/bin/zotero.dart` after `dart pub get`
 in `scripts/dart`. The native host also supports `resolve`, `collections`,
 `list`, `attach` and `attachments`. The existing `scripts/zotero-cli.dart`
-launcher still uses Node and includes all ZIP operations. The parity suite
+launcher remains available for Node users. Both launchers handle the same
+ZIP commands. Native Dart uses the CrispOffice portable library engine for
+offline `verify`, `compare` and `select`. Export and restore run Zotero.
+Restore requires a new directory and checks a second Zotero snapshot before
+publishing. The parity suite
 uses the compiled host if `CRISPZOT_DART_BIN` is set and Dart source otherwise.
 
 ### Node launcher

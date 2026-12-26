@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:archive/archive.dart';
+import 'package:crispzot_cli/portable.dart';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
@@ -36,6 +37,15 @@ ArgParser parser() {
     )
     ..addOption('timeout', defaultsTo: '90')
     ..addOption('library');
+  root.addCommand('export').addFlag('include-linked', negatable: false);
+  root.addCommand('select')
+    ..addOption('collection')
+    ..addMultiOption('item', splitCommas: false)
+    ..addOption('output')
+    ..addFlag('csl', negatable: false);
+  for (final name in ['restore', 'verify', 'compare']) {
+    root.addCommand(name);
+  }
   for (final name in [
     'smoke',
     'collections',
@@ -120,6 +130,23 @@ List records(dynamic raw) {
 
 Future<Row> request(ArgResults cmd, String? library) async {
   final name = cmd.name!, args = cmd.rest;
+  if (['verify', 'compare', 'select', 'export', 'restore'].contains(name)) {
+    require(
+      args.length == (name == 'compare' ? 2 : 1),
+      'Wrong archive argument count',
+    );
+    if (name != 'verify')
+      require(
+        (library != null) == ['export', 'restore'].contains(name),
+        'Check --library for $name',
+      );
+    if (name == 'select')
+      require(
+        cmd.flag('csl') != (cmd['output'] != null),
+        'Choose --csl or --output',
+      );
+    return {'command': name};
+  }
   require(
     args.length ==
         ({
@@ -311,8 +338,15 @@ FileSystemEntityType kind(String path) =>
 Future<String> managed(ArgResults options, Row row, String library) async {
   final dir = Directory(library);
   final data = p.join(library, 'data'), lock = p.join(library, '.crispzot-cli');
+  final restore = row['command'] == 'restore';
+  if (restore)
+    require(
+      kind(library) == FileSystemEntityType.notFound,
+      'Restore requires a new library',
+    );
   if (kind(library) == FileSystemEntityType.notFound &&
-      (row['command'] == 'create-collection' ||
+      (restore ||
+          row['command'] == 'create-collection' ||
           row['command'] == 'import' &&
               row['dryRun'] == false &&
               !row.containsKey('collection'))) {
@@ -320,7 +354,13 @@ Future<String> managed(ArgResults options, Row row, String library) async {
     final stage = dir.parent.createTempSync('.crispzot-new-');
     try {
       final staged = Directory(p.join(stage.path, 'data'))..createSync();
-      final result = await launch(options, row, staged.path);
+      final result = restore
+          ? await restoreLibrary(
+              options.command!.rest.single,
+              staged.path,
+              (req) => launch(options, req, staged.path),
+            )
+          : await launch(options, row, staged.path);
       require(
         kind(p.join(staged.path, 'zotero.sqlite')) == FileSystemEntityType.file,
         'Missing database',
@@ -361,6 +401,15 @@ Future<String> managed(ArgResults options, Row row, String library) async {
       await guard.stdout.expand((bytes) => bytes).contains(1),
       'Library in use',
     );
+    final cmd = options.command!;
+    if (cmd.name == 'verify') return await verifyLibrary(cmd.rest.single, data);
+    if (cmd.name == 'export')
+      return await exportLibrary(
+        cmd.rest.single,
+        data,
+        cmd.flag('include-linked'),
+        (req) => launch(options, req, data),
+      );
     return await launch(options, row, data);
   } finally {
     await guard.stdin.close();
@@ -386,6 +435,30 @@ Future<void> main(List<String> args) async {
     require(path == null || path.trim().isNotEmpty, 'Missing library path');
     final library = path == null ? null : p.normalize(p.absolute(path));
     final row = await request(options.command!, library);
+    final cmd = options.command!;
+    if (library == null) {
+      switch (cmd.name) {
+        case 'verify':
+          stdout.write(await verifyLibrary(cmd.rest.single, null));
+          return;
+        case 'compare':
+          final first = await openLibrary(cmd.rest.first);
+          stdout.write(
+            jsonEncode(first.compare(await openLibrary(cmd.rest.last))),
+          );
+          return;
+        case 'select':
+          stdout.write(
+            await selectLibrary(
+              cmd.rest.single,
+              cmd.multiOption('item').map(key).toList(),
+              cmd['collection'] == null ? null : key(cmd['collection']),
+              cmd.option('output'),
+            ),
+          );
+          return;
+      }
+    }
     stdout.write(
       library == null
           ? await launch(options, row, null)

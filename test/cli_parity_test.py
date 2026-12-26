@@ -16,6 +16,8 @@ HOSTS = [(sys.executable, "scripts/zotero-cli.py"),
 NATIVE = ((os.environ["CRISPZOT_DART_BIN"],) if os.getenv("CRISPZOT_DART_BIN")
           else ("dart", "scripts/dart/bin/zotero.dart"))
 
+HOSTS.append(NATIVE)
+
 MOCK = '''#!/usr/bin/env python3
 import sys, json, os, zipfile
 from pathlib import Path
@@ -33,6 +35,9 @@ if request.get("name") == "timeout-test":
     time.sleep(30)
 saved = data/"mock.json"
 if request["command"]=="restore":
+    for index, group in enumerate(request["collections"]):
+        if group.get("parent"):
+            assert group["parent"] in {g["key"] for g in request["collections"][:index]}
     del request["command"]
     saved.write_text(json.dumps(request))
 elif request["command"]=="export":
@@ -96,7 +101,7 @@ class Contract(unittest.TestCase):
                 diff = self.invoke(host, "compare", original, changed)
                 self.assertEqual(diff["changes"], {"sha256": {
                     "added": [], "removed": [], "changed": {"FILE1234": ["content"]}}})
-                library = self.root / Path(host[0]).name
+                library = self.root / f"host-{HOSTS.index(host)}"
                 args = ["--library", library]
                 self.invoke(host, *args, "restore", original, mismatch=True, fail=True)
                 self.assertFalse(library.exists())
@@ -110,11 +115,38 @@ class Contract(unittest.TestCase):
                 (library/"data/storage/FILE1234/text.pdf").write_bytes(b"edited")
                 self.invoke(host, *args, "verify", original, fail=True)
 
+    def test_cross_host_restore_chain(self):
+        original = current = self.fixture("start.zip", b"\x00PDF\xff")
+        for index, host in enumerate(HOSTS):
+            library = self.root / f"hop-{index}"
+            args = ["--library", library]
+            self.assertTrue(self.invoke(host, *args, "restore", current)["verified"])
+            current = library.with_suffix(".zip")
+            self.invoke(host, *args, "export", current)
+            self.assertEqual(self.invoke(NATIVE, "compare", original, current)["changes"], {})
+        self.assertTrue(self.invoke(HOSTS[0], "--library", self.root / "last",
+                                    "restore", current)["verified"])
+
+    def test_native_rejects_unsafe_restore(self):
+        source = self.fixture("source.zip")
+        with zipfile.ZipFile(source) as bundle:
+            doc = json.loads(bundle.read("manifest.json"))
+        for index, name in enumerate(["../outside", "/absolute", "sub\\file", ".."]):
+            doc["attachments"][0]["filename"] = name
+            bad = self.root / f"bad-{index}.zip"
+            with zipfile.ZipFile(bad, "w") as archive:
+                archive.writestr("manifest.json", json.dumps(doc))
+                archive.writestr("files/FILE1234", b"pdf")
+            target = self.root / "invalid"
+            self.invoke(NATIVE, "--library", target, "restore", bad, fail=True)
+            self.assertFalse(target.exists())
+            self.assertFalse(list(self.root.glob(".crispzot-new-*")))
+
     def test_offline_selection(self):
         full = self.fixture("all.zip")
         for host in HOSTS:
             with self.subTest(host=host):
-                target = self.root / (Path(host[0]).name + "-selection.zip")
+                target = self.root / f"host-{HOSTS.index(host)}-selection.zip"
                 args = ["select", full, "--item", "book1234", "--collection", "child123"]
                 self.assertEqual(self.invoke(host, *args, "--csl"), [
                     {"id": "crispzot-BOOK1234", "title": "كتاب", "type": "book"}
@@ -130,7 +162,7 @@ class Contract(unittest.TestCase):
         external.write_bytes(b"linked PDF")
         for host in HOSTS:
             with self.subTest(host=host):
-                library = self.root / Path(host[0]).name
+                library = self.root / f"host-{HOSTS.index(host)}"
                 args = ["--library", library]
                 self.invoke(host, *args, "create-collection", "First")
                 snapshot = dict(
@@ -189,7 +221,7 @@ class Contract(unittest.TestCase):
                  "child123", "--add-existing", "--dry-run"]]]]:
             with self.subTest(args=args):
                 expected = self.invoke(HOSTS[0], *args)
-                for host in [*HOSTS[1:], NATIVE]:
+                for host in HOSTS[1:]:
                     self.assertEqual(self.invoke(host, *args), expected)
 
 
