@@ -1,9 +1,16 @@
 """Offline checks for CLI library isolation."""
 
+import copy
+import json
 import runpy
+import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import portable_library as portable
 
 cli = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts/zotero-cli.py"))
 managed = cli["managed_library"]
@@ -69,6 +76,127 @@ class CatalogInput(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 cli["import_records"]([{"title": "good"}, bad])
+
+
+class PortableLibrary(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.archive = self.root / "library.zip"
+        self.target = self.root / "new"
+        with managed(self.root / "source", True) as data:
+            self.data = data
+            self.file = data / "storage" / "BBBBBBBB" / "Text.txt"
+            self.file.parent.mkdir(parents=True)
+            self.file.write_bytes(b"abc")
+        self.snapshot = {
+            "collections": [
+                {"key": "DDDDDDDD", "parent": "CCCCCCCC", "name": "Child"},
+                {"key": "CCCCCCCC", "parent": None, "name": "Parent"},
+            ],
+            "records": [
+                {"key": "AAAAAAAA", "itemType": "book", "collections": ["DDDDDDDD"]}
+            ],
+            "attachments": [
+                {
+                    "key": "BBBBBBBB",
+                    "parentItem": "AAAAAAAA",
+                    "itemType": "attachment",
+                    "linkMode": "imported_file",
+                    "filename": "Text.txt",
+                }
+            ],
+        }
+
+    def pack(self):
+        return portable.pack(self.data, self.archive, self.snapshot)
+
+    def test_roundtrip(self):
+        self.pack()
+
+        def invoke(data, request):
+            if request["command"] == "restore":
+                self.assertEqual(request["collections"][0]["name"], "Parent")
+                self.assertEqual(
+                    (data / "storage/BBBBBBBB/Text.txt").read_bytes(), b"abc"
+                )
+            else:
+                return self.snapshot
+
+        self.assertTrue(
+            portable.restore(self.archive, self.target, managed, invoke)["verified"]
+        )
+        with managed(self.target, False) as data:
+            self.assertEqual((data / "storage/BBBBBBBB/Text.txt").read_bytes(), b"abc")
+        with self.assertRaises(ValueError):
+            portable.restore(self.archive, self.target, managed, self.fail)
+        with self.assertRaises(FileExistsError):
+            self.pack()
+
+    def test_external_path_omitted(self):
+        row = self.snapshot["attachments"][0]
+        row.update(linkMode="linked_file", sourcePath=str(self.file))
+        summary = self.pack()
+        self.assertEqual(summary["files"], 0)
+        self.assertEqual(summary["unresolved"][0]["reason"], "external")
+        self.assertNotIn(str(self.root).encode(), self.archive.read_bytes())
+
+    def test_missing_or_symlinked_storage(self):
+        self.file.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing stored"):
+            self.pack()
+        self.file.symlink_to(__file__)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.pack()
+        self.assertFalse(self.archive.exists())
+
+    def test_tampering_rejected_before_launch(self):
+        self.pack()
+        with zipfile.ZipFile(self.archive) as source:
+            original = json.loads(source.read("manifest.json"))
+        for case in (
+            "checksum",
+            "filename",
+            "key",
+            "cycle",
+            "reference",
+            "extra",
+            "version",
+        ):
+            with self.subTest(case=case):
+                doc = copy.deepcopy(original)
+                attachment = doc["attachments"][0]
+                if case == "filename":
+                    attachment["filename"] = "../overwrite"
+                elif case == "key":
+                    attachment["key"] = "../file1"
+                elif case == "reference":
+                    attachment["parentItem"] = "EEEEEEEE"
+                elif case == "cycle":
+                    doc["collections"][0]["parent"] = "DDDDDDDD"
+                elif case == "version":
+                    doc["format"] = "future"
+                with zipfile.ZipFile(self.archive, "w") as archive:
+                    archive.writestr("manifest.json", json.dumps(doc))
+                    archive.writestr(
+                        "files/BBBBBBBB", b"xyz" if case == "checksum" else b"abc"
+                    )
+                    if case == "extra":
+                        archive.writestr("../overwrite", b"x")
+                with self.assertRaises(ValueError):
+                    portable.restore(self.archive, self.target, managed, self.fail)
+                self.assertFalse(self.target.exists())
+
+    def test_failed_readback_leaves_no_library(self):
+        self.pack()
+
+        def wrong(data, request):
+            return dict(self.snapshot, records=[])
+
+        with self.assertRaisesRegex(ValueError, "readback"):
+            portable.restore(self.archive, self.target, managed, wrong)
+        self.assertFalse(self.target.exists())
 
 
 if __name__ == "__main__":

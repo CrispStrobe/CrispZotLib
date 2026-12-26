@@ -82,3 +82,35 @@ it("never opens a URL during an attachment audit", async () => {
   expect(result).toMatchObject({ available: null, mode: "url" });
   expect(getFilePathAsync).not.toHaveBeenCalled();
 });
+
+it("keeps linked paths out of portable attachment metadata", async () => {
+  const attachment = {
+    parentKey: "AAAAAAAA",
+    isRegularItem: () => false,
+    isAttachment: () => true,
+    attachmentFilename: "file.txt",
+    getFilePathAsync: async () => false,
+    toJSON: () => ({
+      key: "BBBBBBBB",
+      parentItem: "AAAAAAAA",
+      linkMode: "linked_file",
+      path: "/private/source/file.txt",
+    }),
+  };
+  const snapshot = runInNewContext(driver + "\nsnapshotLibrary", {
+    startup: () => {},
+    Zotero: {
+      Libraries: { userLibraryID: 1 },
+      Collections: { getByLibrary: () => [] },
+      Items: { getAll: () => [attachment] },
+    },
+  });
+  const result = await snapshot();
+  expect(result.attachments[0]).toEqual({
+    key: "BBBBBBBB",
+    parentItem: "AAAAAAAA",
+    linkMode: "linked_file",
+    filename: "file.txt",
+    sourcePath: false,
+  });
+});

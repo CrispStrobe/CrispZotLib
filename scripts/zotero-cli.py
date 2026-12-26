@@ -213,6 +213,16 @@ def main():
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
     )
+    exporter = commands.add_parser("export", help="Pack a portable managed library")
+    exporter.add_argument("archive", type=Path)
+    exporter.add_argument(
+        "--include-linked",
+        action="store_true",
+        help="Store copies of accessible linked files",
+    )
+    commands.add_parser(
+        "restore", help="Restore into a new managed library"
+    ).add_argument("archive", type=Path)
     commands.add_parser("collections")
     attach = commands.add_parser("attach", help="Copy a local file into a managed item")
     attach.add_argument("key")
@@ -266,6 +276,8 @@ def main():
     request = {"command": args.command}
     managed_commands = (
         "list",
+        "restore",
+        "export",
         "collections",
         "create-collection",
         "attach",
@@ -275,6 +287,28 @@ def main():
         parser.error("--library is only valid for library commands")
     if args.command in managed_commands and not args.library:
         parser.error("This command requires --library")
+    if args.command in ("export", "restore"):
+        import portable_library
+
+        def invoke(directory, command):
+            return launch(
+                args.zotero, args.xpi, command, args.timeout, args.verbose, directory
+            )
+
+        if args.command == "restore":
+            result = portable_library.restore(
+                args.archive, args.library, managed_library, invoke
+            )
+        else:
+            with managed_library(args.library, False) as directory:
+                result = portable_library.pack(
+                    directory,
+                    args.archive,
+                    invoke(directory, request),
+                    args.include_linked,
+                )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return
     if getattr(args, "collection", None) is not None:
         key = args.collection.strip().upper()
         if not args.library or not key:
@@ -367,5 +401,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        zipfile.BadZipFile,
+        subprocess.TimeoutExpired,
+    ) as exc:
         sys.exit(str(exc))

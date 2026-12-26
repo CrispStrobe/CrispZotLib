@@ -52,6 +52,10 @@ async function execute(api, request) {
     }
     case "resolve":
       return { records: [await api.resolveIdentifier(request.identifier)] };
+    case "export":
+      return snapshotLibrary();
+    case "restore":
+      return restoreLibrary(request);
     case "attachments":
     case "attach":
     case "collections":
@@ -264,4 +268,56 @@ async function describeAttachment(item) {
     mode: url ? "url" : linked ? "linked" : "stored",
     available: url ? null : !!file && (await IOUtils.exists(file)),
   };
+}
+
+// File paths are passed only to the local packer, never written to the manifest.
+async function snapshotLibrary() {
+  const libraryID = Zotero.Libraries.userLibraryID;
+  const { collections } = await execute(null, { command: "collections" });
+  const records = [],
+    attachments = [];
+  for (const item of await Zotero.Items.getAll(libraryID, false, false)) {
+    if (item.deleted) continue;
+    if (item.isRegularItem()) records.push(item.toJSON());
+    else if (item.isAttachment() && item.parentKey) {
+      const row = item.toJSON({ skipStorageProperties: true });
+      if (
+        !["imported_file", "linked_file", "linked_url"].includes(row.linkMode)
+      )
+        throw new Error("Unsupported attachment type: " + item.key);
+      delete row.path;
+      if (row.linkMode !== "linked_url") {
+        row.filename = item.attachmentFilename;
+        if (row.linkMode === "linked_file")
+          row.sourcePath = await item.getFilePathAsync();
+      }
+      attachments.push(row);
+    } else throw new Error("Unsupported library item: " + item.key);
+  }
+  return { collections, records, attachments };
+}
+
+async function restoreLibrary({ collections, records, attachments }) {
+  const libraryID = Zotero.Libraries.userLibraryID;
+  async function prepare(object, key) {
+    object.libraryID = libraryID;
+    object.key = key;
+    await object.loadPrimaryData(false, false);
+    if (object.id) throw new Error("Existing key: " + key);
+    return object;
+  }
+  await Zotero.DB.executeTransaction(async () => {
+    for (const row of collections) {
+      const collection = await prepare(new Zotero.Collection(), row.key);
+      collection.name = row.name;
+      if (row.parent) collection.parentKey = row.parent;
+      await collection.save();
+    }
+    for (const row of [...records, ...attachments]) {
+      const item = await prepare(new Zotero.Item(), row.key);
+      item.fromJSON(row, { strict: true });
+      await item.save({ skipDateModifiedUpdate: true });
+    }
+  });
+  return { saved: records.length };
 }

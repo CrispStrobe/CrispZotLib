@@ -24,7 +24,8 @@ Repos (siblings under `~/code`):
 - [ ] CLI-4 — Verify direct DNB retrieval on a network trusted by Zotero and rerun the live endpoint suite for #37. Keep full desktop and live tests opt-in.
 - [x] CLI-5 — Attach stored or linked files and audit availability. Verified in Zotero 11 that the stored copy survived moving the library and the link broke after renaming its source.
 - [x] CLI-6 — Preview and add unique existing DOI matches with --add-existing. Skip ambiguous matches and leave duplicates unchanged by default.
-- [ ] CLI-7 — Design a portable export manifest for records, memberships and stored files. Verify a restore into a fresh managed library and report unresolved links.
+- [x] CLI-7 — Export and restore versioned ZIP libraries. Verify collection and item keys, memberships and stored attachment bytes after reopening in Zotero 11. Report skipped links and optionally package accessible links as copies.
+- [ ] CLI-8 — Extend the portable format to child notes and PDF annotations. Verify parent keys, annotation positions and text against a new Zotero process.
 
 ## Phase 0 — Baseline (DONE)
 

@@ -200,6 +200,42 @@ and a missing count without fetching URL attachments. A URL has unknown
 availability (`null`). The source must be a regular file outside the library.
 Close Zotero before relocating the entire managed directory.
 
+### Portable library export and restore
+
+Use a new ZIP path outside the library and a **new directory** for the restore.
+These commands use the same headless Zotero 11 setup as import.
+
+```sh
+python3 scripts/zotero-cli.py --library ./research export ./research.zip --include-linked
+python3 scripts/zotero-cli.py --library ./restored restore ./research.zip
+python3 scripts/zotero-cli.py --library ./restored list
+python3 scripts/zotero-cli.py --library ./restored attachments
+```
+
+The archive contains a UTF-8 `manifest.json` and stored files indexed by
+attachment key. It preserves bibliographic metadata, item and collection keys,
+collection hierarchy, memberships, attachment keys and parent relationships.
+URL links remain URLs. By default external files are omitted. Use
+`--include-linked` to turn accessible linked files into independent stored copies.
+Check `unresolved` on both commands for skipped links. These entries include the
+parent key and filename so you can attach a replacement later. Original link
+paths are excluded. A missing **stored** file stops export.
+
+Restore checks the archive inventory, references and SHA-256 file hashes before
+starting Zotero. It writes through Zotero's own API in a temporary library,
+reopens it in a second process and compares metadata, memberships and file
+hashes. Only then does it publish the library and return `verified: true`.
+Neither command overwrites an existing destination.
+
+This format covers active CLI-managed records and their attachments. It excludes
+trash, profiles, credentials and sync state. Unsupported items such as standalone
+notes, annotations and web snapshots stop export. The ZIP is unencrypted.
+Use trusted archives and protect them like the original library. Version 1 uses
+uncompressed ZIP entries and limits the JSON manifest to 64 MiB.
+
+Run the portable roundtrip alone with
+`python3 test/live/zotero_cli_test.py RealZotero.test_portable_library -v`.
+
 Run `python3 test/live/zotero_cli_test.py -v` for database and capture tests.
 Set `LIVE_PROBE=1` to also query DNB directly. These tests are separate from CI.
 

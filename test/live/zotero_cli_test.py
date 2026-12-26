@@ -113,6 +113,58 @@ class RealZotero(unittest.TestCase):
             self.assertEqual([r["key"] for r in records], [item])
             self.assertEqual(set(records[0]["collections"]), {first, second})
 
+    def test_portable_library(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            library = root / "source"
+            archive = root / "portable.zip"
+
+            def invoke(*args):
+                return json.loads(cli("--library", str(library), *map(str, args)))
+
+            collection = invoke("create-collection", "Quellen")["collection"]["key"]
+            records = invoke(
+                "import",
+                ROOT / "test/fixtures/parity/records.json",
+                "--collection",
+                collection,
+            )["records"]
+            item = records[0]["key"]
+            file = root / "Überlieferung.txt"
+            payload = "Ein Test – δοκιμή".encode()
+            file.write_bytes(payload)
+            stored = invoke("attach", item, file)["attachment"]["key"]
+            linked = invoke("attach", item, file, "--link")["attachment"]["key"]
+            summary = invoke("export", archive, "--include-linked")
+            self.assertEqual(summary["files"], 2)
+            self.assertEqual(summary["unresolved"], [])
+            file.unlink()
+            library.rename(root / "offline")
+            library = root / "restored"
+            restored = invoke("restore", archive)
+            self.assertTrue(restored["verified"])
+            readback = invoke("list", "--collection", collection)["records"]
+            self.assertEqual(
+                {r["key"]: r for r in readback}, {r["key"]: r for r in records}
+            )
+            audit = invoke("attachments", "--key", item)
+            self.assertEqual(audit["missing"], 0)
+            self.assertEqual(
+                {a["key"]: a["mode"] for a in audit["attachments"]},
+                {stored: "stored", linked: "stored"},
+            )
+            for attachment in audit["attachments"]:
+                self.assertEqual(
+                    (
+                        library
+                        / "data"
+                        / "storage"
+                        / attachment["key"]
+                        / attachment["name"]
+                    ).read_bytes(),
+                    payload,
+                )
+
     def test_marc_to_bibtex(self):
         bib = cli(
             "search",
