@@ -1,5 +1,7 @@
 # PLAN — CrispZotLib / CrispLib / citer: get all three working at feature parity
 
+The catalog repository formerly named CrispLib is now **CrispLibCat**. Use that checkout for all catalog sync steps below.
+
 Goal: all three repos reach and stay at parity on **outgoing query → search → parse →
 export** for every backend (SRU, OAI‑PMH, IxTheo, identifier resolution). Endpoint
 knowledge and field mappings should be shared, not re‑diverged.
@@ -205,7 +207,7 @@ skips like 429, and the SRU fetch timeout is 30 s. Do not add more retries.
 ### Task 1 — IxTheo proof-of-work canary (external outage, no code change)
 
 - Symptom: `IxTheo proof-of-work canary (live) > solves the PoW wall and a
-  search returns result markers` fails with `fetch failed`.
+search returns result markers` fails with `fetch failed`.
 - Cause: ixtheo.de, relbib.de and krimdok (University of Tübingen,
   134.2.5.110/.111) are down; the route dies at the university edge router.
   The operators announced the outage themselves on 2026-11-27.
@@ -218,7 +220,7 @@ skips like 429, and the SRU fetch timeout is 30 s. Do not add more retries.
 ### Task 2 — KITopen OAI fails only on GitHub runners
 
 - Symptom: `OAI-PMH endpoint health (live) > kitopen: Identify answers and
-  default metadata prefix is offered` fails with `fetch failed` on the runner.
+default metadata prefix is offered` fails with `fetch failed` on the runner.
   The same Identify request answers HTTP 200 from a desktop and from a
   data-centre VPS (checked 2026-11-27 and 2026-11-29).
 - Next step: read the next scheduled run. If KITopen fails there again, add a

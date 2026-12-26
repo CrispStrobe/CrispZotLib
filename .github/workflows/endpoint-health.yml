@@ -31,12 +31,13 @@ jobs:
         run: npm ci
 
       - name: Probe endpoints (live)
+        id: probe
         run: |
           set -o pipefail
           LIVE_PROBE=1 npx vitest run test/live/endpointHealth.test.ts --reporter=verbose 2>&1 | tee probe.log
 
       - name: Open or refresh issue on failure
-        if: failure()
+        if: failure() && steps.probe.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -47,13 +48,13 @@ jobs:
             echo "The weekly live endpoint probe failed on $(date -u +%F)."
             echo
             echo '```'
-            grep -E '×|✗|FAIL|failed' probe.log | head -40 || true
+            sed -E 's/\x1B\[[0-9;]*m//g' probe.log | grep -E '×|✗|FAIL|failed|→' | head -40 || true
             echo '```'
             echo
             echo "Full log: $RUN_URL"
             echo
             echo "Triage: fix or replace the endpoint in src/modules/librarySearch/endpoints.json,"
-            echo "then run scripts/sync-endpoints.sh so CrispLib/citer pick up the fix (PLAN Phase 1 has precedents)."
+            echo "then run scripts/sync-endpoints.sh so CrispLibCat/citer pick up the fix (PLAN Phase 1 has precedents)."
           } > body.md
           existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number' || true)
           if [ -n "$existing" ]; then

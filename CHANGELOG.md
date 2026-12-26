@@ -4,6 +4,12 @@
 
 ### Fixes
 
+- Build the extension with the package version, Zotero 11 compatibility and a
+  stable update URL. Check the update hash and reject toolkit debug links.
+- Handle multiple collections, library tabs and windows independently (#47).
+  Report partial imports and keep results available on cancellation or total failure.
+- Replace obsolete Python path fields with a native debug preference (off by default).
+
 - **OAI-PMH paging no longer skips records.** A harvested page (DNB: 50
   records) was cut to the requested size, but "Next" followed the server's
   token past the whole page. Whole pages are now shown, and a failed

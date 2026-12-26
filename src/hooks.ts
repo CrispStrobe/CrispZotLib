@@ -1,5 +1,4 @@
 import { getString, initLocale } from "./utils/locale";
-import { registerPrefsScripts } from "./modules/preferenceScript";
 import { createZToolkit } from "./utils/ztoolkit";
 import { initializeLibrarySearch } from "./modules/librarySearch/index";
 import { teardownErrorHandling } from "./errorHandling";
@@ -28,6 +27,24 @@ async function onStartup() {
 
     // Register preferences
     registerPreferences();
+    if (!menuID && Zotero.MenuManager?.registerMenu) {
+      try {
+        menuID = Zotero.MenuManager.registerMenu({
+          menuID: "librarysearch-tools",
+          pluginID: addon.data.config.addonID,
+          target: "main/menubar/tools",
+          menus: [
+            {
+              menuType: "menuitem",
+              l10nID: "librarysearch-tools-menu",
+              onCommand: openSearch,
+            },
+          ],
+        });
+      } catch (error) {
+        ztoolkit.log("Using legacy Tools menu", error);
+      }
+    }
 
     // Wait for main window to be ready
     const mainWindows = Zotero.getMainWindows();
@@ -79,36 +96,15 @@ async function onMainWindowLoad(win: _ZoteroTypes.MainWindow): Promise<void> {
       ztoolkit.log("Error loading FTL file:", e);
     }
 
-    const popupWin = new ztoolkit.ProgressWindow(addon.data.config.addonName, {
-      closeOnClick: true,
-      closeTime: 3000, // Close after 3 seconds
-    })
-      .createLine({
-        text: getString("startup-begin"),
-        type: "default",
-        progress: 0,
-      })
-      .show();
-
-    try {
-      // Register toolbar button
-      registerLibrarySearchButton(win);
-
-      // Add to the tools menu
-      registerToolsMenuItem(win);
-
-      popupWin.changeLine({
-        progress: 100,
-        text: getString("startup-finish"),
-      });
-    } catch (e) {
-      ztoolkit.log("Error setting up UI elements:", e);
-      popupWin.changeLine({
-        progress: 100,
-        text: "Error initializing plugin UI",
-        type: "error",
-      });
+    const views = win.document.querySelectorAll<LibraryView>("library-view");
+    for (const view of views) onLibraryViewLoad(view);
+    if (!views.length && Number.parseInt(Zotero.version) < 11) {
+      addButton(
+        win.document.getElementById("zotero-items-toolbar") ??
+          win.document.getElementById("zotero-toolbar"),
+      );
     }
+    if (!menuID) registerToolsMenuItem(win);
   } catch (e) {
     console.error("Error in onMainWindowLoad:", e);
   }
@@ -179,95 +175,67 @@ function injectDarkModeCSS(win: Window) {
   }
 }
 
-function registerLibrarySearchButton(win: _ZoteroTypes.MainWindow) {
-  try {
-    if (!win.document) {
-      ztoolkit.log("No document available to register toolbar button");
-      return;
-    }
+let menuID: string | false = false;
+type LibraryView = Element & { getElement?(id: string): Element | null };
+const buttonClass = "librarysearch-toolbar-button";
+const openSearch = () => addon.hooks.onDialogEvents("openSearch");
 
-    const toolbarButton = ztoolkit.UI.createElement(
-      win.document,
-      "toolbarbutton",
-      {
-        namespace: "xul",
-        properties: {
-          id: `${addon.data.config.addonRef}-toolbar-button`,
-          class: "zotero-tb-button",
-          label: getString("toolbar-button-label"),
-          tooltiptext: getString("toolbar-button-tooltip"),
-          type: "button",
-          hidden: false,
-        },
-        listeners: [
-          {
-            type: "command",
-            listener: () => {
-              addon.hooks.onDialogEvents("openSearch");
-            },
-          },
-        ],
-      },
-    );
+function onLibraryViewLoad(view: LibraryView) {
+  addButton(
+    view.getElement?.("zotero-items-toolbar") ??
+      view.querySelector(".zotero-items-toolbar"),
+  );
+}
 
-    const toolbar = win.document.getElementById("zotero-toolbar");
-    if (toolbar) {
-      toolbar.appendChild(toolbarButton);
-    } else {
-      ztoolkit.log("Could not find zotero-toolbar element");
-    }
-  } catch (e) {
-    ztoolkit.log("Error registering toolbar button:", e);
-  }
+function onLibraryViewUnload(view: LibraryView) {
+  view.querySelector(`.${buttonClass}`)?.remove();
+}
+
+function addButton(toolbar: Element | null) {
+  if (!toolbar?.ownerDocument || toolbar.querySelector(`.${buttonClass}`))
+    return;
+  const button = toolbar.ownerDocument.createXULElement("toolbarbutton");
+  button.setAttribute("class", `zotero-tb-button ${buttonClass}`);
+  button.setAttribute("label", getString("toolbar-button-label"));
+  button.setAttribute("tooltiptext", getString("toolbar-button-tooltip"));
+  button.setAttribute(
+    "image",
+    "chrome://librarysearch/content/icons/favicon.png",
+  );
+  button.addEventListener("command", openSearch);
+  const lookup = toolbar.querySelector(".zotero-tb-lookup");
+  if (lookup) lookup.after(button);
+  else toolbar.appendChild(button);
 }
 
 function registerToolsMenuItem(win: _ZoteroTypes.MainWindow) {
-  try {
-    if (!win.document) {
-      ztoolkit.log("No document available to register menu item");
-      return;
-    }
-
-    const menuitem = ztoolkit.UI.createElement(win.document, "menuitem", {
-      namespace: "xul",
-      properties: {
-        id: `${addon.data.config.addonRef}-menu-item`,
-        label: getString("menu-item-label"),
-      },
-    });
-
-    menuitem.addEventListener("command", () => {
-      addon.hooks.onDialogEvents("openSearch");
-    });
-
-    const toolsPopup = win.document.getElementById("menu_ToolsPopup");
-    if (toolsPopup) {
-      toolsPopup.appendChild(menuitem);
-    } else {
-      ztoolkit.log("Could not find menu_ToolsPopup element");
-    }
-  } catch (e) {
-    ztoolkit.log("Error registering tools menu item:", e);
-  }
+  const doc = win.document;
+  const popup = doc.getElementById("menu_ToolsPopup");
+  if (!popup || doc.getElementById("librarysearch-menu-item")) return;
+  const item = doc.createXULElement("menuitem");
+  item.id = "librarysearch-menu-item";
+  item.setAttribute("label", getString("menu-item-label"));
+  item.addEventListener("command", openSearch);
+  popup.appendChild(item);
 }
 
-async function onMainWindowUnload(win: Window): Promise<void> {
-  try {
-    ztoolkit.unregisterAll();
-    if (addon.data.dialog?.window && !addon.data.dialog.window.closed) {
-      addon.data.dialog.window.close();
-    }
-  } catch (e) {
-    console.error("Error in onMainWindowUnload:", e);
-  }
+function onMainWindowUnload(win: Window) {
+  win.document
+    .querySelectorAll(
+      `.${buttonClass}, #librarysearch-menu-item, #librarysearch-dark-mode-css`,
+    )
+    .forEach((node: Element) => node.remove());
+  if (addon.data.dialog?.window?.opener === win)
+    addon.data.dialog.window.close();
 }
 
 function onShutdown(): void {
   try {
     ztoolkit.log("Plugin shutting down");
 
-    addon.data.themeObserver?.disconnect();
-    addon.data.themeObserver = undefined;
+    if (menuID) Zotero.MenuManager.unregisterMenu(menuID);
+    menuID = false;
+    for (const win of Zotero.getMainWindows()) onMainWindowUnload(win);
     teardownErrorHandling();
 
     ztoolkit.unregisterAll();
@@ -285,20 +253,6 @@ function onShutdown(): void {
     }
   } catch (e) {
     console.error("Error during plugin shutdown:", e);
-  }
-}
-
-async function onPrefsEvent(type: string, data: { [key: string]: any }) {
-  try {
-    switch (type) {
-      case "load":
-        registerPrefsScripts(data.window);
-        break;
-      default:
-        return;
-    }
-  } catch (e) {
-    ztoolkit.log("Error in onPrefsEvent:", e);
   }
 }
 
@@ -326,6 +280,7 @@ export default {
   onShutdown,
   onMainWindowLoad,
   onMainWindowUnload,
-  onPrefsEvent,
+  onLibraryViewLoad,
+  onLibraryViewUnload,
   onDialogEvents,
 };

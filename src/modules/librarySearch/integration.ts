@@ -1,3 +1,4 @@
+import { chooseTarget, importTargets, ImportCancelled } from "./importTarget";
 // src/modules/librarySearch/integration.ts
 // Updated layout for results dialog
 
@@ -433,9 +434,18 @@ export class LibrarySearchIntegration {
           try {
             const count =
               await LibrarySearchIntegration.importToZotero(selectedItems);
-            dialogHelper.window?.alert(`Successfully imported ${count} items`);
+            if (count !== selectedItems.length) {
+              dialogHelper.window?.alert(
+                `Imported ${count} of ${selectedItems.length} items. See the debug log for details.`,
+              );
+              if (!count) return;
+            } else
+              dialogHelper.window?.alert(
+                `Successfully imported ${count} items`,
+              );
             dialogHelper.window?.close();
           } catch (error) {
+            if (error instanceof ImportCancelled) return;
             dialogHelper.window?.alert(`Error importing items: ${error}`);
           } finally {
             dialogData.isLoading = false;
@@ -456,9 +466,18 @@ export class LibrarySearchIntegration {
             const count = await LibrarySearchIntegration.importToZotero(
               dialogData.searchResults,
             );
-            dialogHelper.window?.alert(`Successfully imported ${count} items`);
+            if (count !== dialogData.searchResults.length) {
+              dialogHelper.window?.alert(
+                `Imported ${count} of ${dialogData.searchResults.length} items. See the debug log for details.`,
+              );
+              if (!count) return;
+            } else
+              dialogHelper.window?.alert(
+                `Successfully imported ${count} items`,
+              );
             dialogHelper.window?.close();
           } catch (error) {
+            if (error instanceof ImportCancelled) return;
             dialogHelper.window?.alert(`Error importing items: ${error}`);
           } finally {
             dialogData.isLoading = false;
@@ -648,10 +667,13 @@ export class LibrarySearchIntegration {
       if (!activePane) {
         throw new Error("Could not get active Zotero pane.");
       }
-      const collection = activePane.getSelectedCollection();
-      const libraryID = collection
-        ? collection.libraryID
-        : activePane.getSelectedLibraryID() || Zotero.Libraries.userLibraryID;
+      const { collection, libraryID } = chooseTarget(
+        importTargets(activePane, Zotero.Libraries.userLibraryID),
+      );
+      const library = Zotero.Libraries.get(libraryID);
+      if (!library || library.editable === false) {
+        throw new Error("The selected library is read-only.");
+      }
 
       const createdItems = [];
       const failures: string[] = [];
@@ -776,11 +798,20 @@ export class LibrarySearchIntegration {
         );
       }
       if (createdItems.length > 0 && activePane) {
-        activePane.selectItems(createdItems.map((item) => item.id as number));
+        try {
+          await activePane.selectItems(
+            createdItems.map((item) => item.id as number),
+          );
+        } catch (error) {
+          Zotero.debug(
+            `[LibrarySearch] Saved items but could not select them: ${error}`,
+          );
+        }
       }
       return createdItems.length;
     } catch (error) {
-      console.error("Error importing items:", error);
+      if (!(error instanceof ImportCancelled))
+        console.error("Error importing items:", error);
       throw error;
     }
   }

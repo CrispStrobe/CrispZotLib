@@ -51,6 +51,7 @@ const TRANSIENT = new Set([423, 429, 503]);
 // Pauses before retries 1 and 2: a transient ECONNRESET/timeout/refusal must
 // not page anyone, only failures that persist across three attempts.
 const RETRY_PAUSES_MS = [5_000, 15_000];
+const MAX_PAUSE_MS = 30_000;
 
 async function fetchText(url: string, timeoutMs: number, cookie?: string) {
   for (let attempt = 0; ; attempt++) {
@@ -64,12 +65,23 @@ async function fetchText(url: string, timeoutMs: number, cookie?: string) {
       const text = await res.text();
       if (TRANSIENT.has(res.status) && !last) {
         const wait = parseRetryAfter(res.headers.get("retry-after"));
-        await sleep(Math.min(wait ?? RETRY_PAUSES_MS[attempt], 30_000));
+        await sleep(Math.min(wait ?? RETRY_PAUSES_MS[attempt], MAX_PAUSE_MS));
         continue;
       }
       return { res, text };
     } catch (e) {
-      if (last) throw e;
+      if (last) {
+        const target = new URL(url);
+        const verb = target.searchParams.get("verb") ?? "search";
+        const cause =
+          e instanceof Error
+            ? (e.cause as NodeJS.ErrnoException | undefined)
+            : undefined;
+        throw new Error(
+          `Probe failed: ${target.host} ${verb} after ${attempt + 1} attempts (${cause?.code ?? cause?.message ?? String(e)})`,
+          { cause: e },
+        );
+      }
       await sleep(RETRY_PAUSES_MS[attempt]);
     }
   }
@@ -77,7 +89,10 @@ async function fetchText(url: string, timeoutMs: number, cookie?: string) {
 
 // Worst case for one fetchText: three timeouts plus both pauses.
 const budget = (timeoutMs: number, fetches = 1) =>
-  fetches * (3 * timeoutMs + 20_000) + 10_000;
+  fetches *
+    ((RETRY_PAUSES_MS.length + 1) * timeoutMs +
+      RETRY_PAUSES_MS.length * MAX_PAUSE_MS) +
+  10_000;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -156,8 +171,12 @@ describe.runIf(LIVE)("OAI-PMH endpoint health (live)", () => {
           true,
         );
         expect(
-          formats.includes(`<metadataPrefix>${prefix}</metadataPrefix>`) ||
-            formats.includes(prefix),
+          Array.from(
+            formats.matchAll(
+              /<(?:[\w.-]+:)?metadataPrefix\b[^>]*>\s*([^<]+)<\/(?:[\w.-]+:)?metadataPrefix>/g,
+            ),
+            (match) => match[1].trim(),
+          ).includes(prefix),
           `${id}: '${prefix}' no longer offered: ${formats.slice(0, 400)}`,
         ).toBe(true);
       },

@@ -68,7 +68,7 @@ function escapeBibtex(value: string): string {
 }
 
 // Strip role indicators ("Schmidt, Anna [Verfasser]") and stray brackets from a
-// creator name for BibTeX/RIS output. Mirrors CrispLib's cleaning exactly — the
+// creator name for BibTeX/RIS output. Mirrors CrispLibCat's cleaning exactly — the
 // cross-language parity goldens assert identical output.
 function cleanCreatorName(raw: string): string {
   let name = raw.replace(/\s*\[[^\]]*\]/g, "");
@@ -79,7 +79,7 @@ function cleanCreatorName(raw: string): string {
 
 // Clean a creator list for BibTeX: strip role markers, drop names that clean to
 // nothing, escape the rest. Returns null when no usable name remains (the field
-// is then omitted entirely, matching CrispLib).
+// is then omitted entirely, matching CrispLibCat).
 function bibtexCreatorList(names: string[]): string | null {
   const cleaned = names.map(cleanCreatorName).filter((n) => n.length > 0);
   if (cleaned.length === 0) return null;

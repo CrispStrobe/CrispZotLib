@@ -8,6 +8,7 @@ export type FluentMessageId =
   | 'librarysearch-toolbar-button-tooltip'
   | 'menu-item-label'
   | 'prefs-browse'
+  | 'prefs-debug'
   | 'prefs-enable'
   | 'prefs-help'
   | 'prefs-python-path'
@@ -56,4 +57,5 @@ export type FluentMessageId =
   | 'startup-begin'
   | 'startup-finish'
   | 'toolbar-button-label'
-  | 'toolbar-button-tooltip';
+  | 'toolbar-button-tooltip'
+  | 'tools-menu';

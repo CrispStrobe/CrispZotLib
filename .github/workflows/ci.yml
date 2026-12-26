@@ -17,67 +17,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-
-      - name: Install deps
-        run: |
-          npm ci
-
-      - name: Run Lint
-        run: |
-          npm run lint:check
-
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install deps
-        run: |
-          npm ci
-
-      - name: Run Tests
-        run: |
-          npm run test:coverage
-
-  build:
-    runs-on: ubuntu-latest
-    env:
-      GITHUB_TOKEN: ${{ secrets.GitHub_TOKEN }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install deps
-        run: |
-          npm ci
-
-      - name: Run Build
-        run: |
-          npm run build
+      - run: npm ci
+      - run: npm run lint:check
+      - run: npm run test:coverage
+      - name: Build and verify XPI
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run build
 
       - name: Upload build result
         uses: actions/upload-artifact@v7
@@ -86,26 +40,21 @@ jobs:
           path: |
             .scaffold/build/*.xpi
 
-  # Cross-repo shared-file drift check (PLAN 7.5c): endpoints.json and the
-  # formatter parity fixtures are canonical here and byte-copied to the
-  # sibling repos. A red job here means someone changed a shared file without
-  # running scripts/sync-endpoints.sh (or the sibling hasn't been pushed yet).
-  sync-check:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      # Re-clone + re-check with retries: a shared-file change lands here first
+      # Refresh and re-check with retries: a shared-file change lands here first
       # and in the siblings seconds later, so a single clone can read a stale
       # sibling and false-red. A REAL drift persists across all attempts; a
       # push-race resolves once the sibling commit is visible.
       - name: Verify shared files are in sync
         run: |
           attempt() {
-            rm -rf ../CrispLib ../citer
-            git clone --depth 1 https://github.com/CrispStrobe/CrispLib ../CrispLib
-            git clone --depth 1 https://github.com/CrispStrobe/citer ../citer
+            for repo in CrispLibCat citer; do
+              if [[ -d "../$repo/.git" ]]; then
+                git -C "../$repo" fetch --depth 1 origin HEAD || return 1
+                git -C "../$repo" checkout --detach FETCH_HEAD || return 1
+              else
+                git clone --depth 1 "https://github.com/CrispStrobe/$repo" "../$repo" || return 1
+              fi
+            done
             scripts/sync-endpoints.sh --check
           }
           for i in 1 2 3; do

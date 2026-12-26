@@ -14,8 +14,7 @@ export default defineConfig({
   id: pkg.config.addonID,
   namespace: pkg.config.addonRef,
 
-  // ← here’s the change: include the v{{version}} directory
-  updateURL: `https://github.com/{{owner}}/{{repo}}/releases/download/v{{version}}/${
+  updateURL: `https://github.com/{{owner}}/{{repo}}/releases/latest/download/${
     pkg.version.includes("-") ? "update-beta.json" : "update.json"
   }`,
 

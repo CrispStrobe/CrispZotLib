@@ -1,3 +1,4 @@
+import { ImportCancelled } from "./importTarget";
 // src/modules/librarySearch/searchDialog.ts
 
 // Imports
@@ -896,11 +897,12 @@ export async function openSearchDialog(): Promise<void> {
               : `Could not import "${identifier}".`,
           );
         } catch (e: any) {
+          if (e instanceof ImportCancelled) return;
           ztoolkit.log(
             `[LibrarySearch] Identifier import failed: ${e?.message || e}`,
             "error",
           );
-          win.alert(`Could not resolve "${identifier}": ${e?.message || e}`);
+          win.alert(`Could not import "${identifier}": ${e?.message || e}`);
         } finally {
           if (btn) {
             btn.disabled = false;

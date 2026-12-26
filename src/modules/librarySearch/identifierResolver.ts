@@ -1,7 +1,7 @@
 // identifierResolver.ts — Resolve bibliographic identifiers (DOI, PMID, ISBN, URL)
-// to a normalized BiblioRecord. Ported from CrispLib/identifier_resolver.py.
+// to a normalized BiblioRecord. Ported from CrispLibCat/identifier_resolver.py.
 //
-// This adds the one capability the plugin previously lacked versus citer/CrispLib:
+// This adds the one capability the plugin previously lacked versus citer/CrispLibCat:
 // turning a known identifier into an importable citation record. Pure fetch — no
 // Zotero globals — so the detection logic is unit-testable offline.
 //
