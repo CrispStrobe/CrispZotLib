@@ -127,7 +127,7 @@ def validate(doc):
                 or row.get("itemType") != kind
                 or key(row.get("parentItem")) not in allowed
                 or any(
-                    k in row for k in ("path", "linkMode", "filename", "collections")
+                    k in row for k in ("path", "sourcePath", "linkMode", "filename", "collections")
                 )
             ):
                 raise ValueError(
@@ -380,3 +380,92 @@ def compare_archives(before, after):
                 "changed": changed,
             }
     return {"formats": [old["format"], new["format"]], "changes": changes}
+
+
+def citations(doc):
+    mapping = json.loads(Path(__file__).with_name("portable-csl.json").read_text())
+    refs = []
+    if not 1 <= len(doc["records"]) <= 500:
+        raise ValueError("Select 1–500 sources")
+    for row in doc["records"]:
+        ident = row["key"]
+        if ident in doc.get("csl", {}):
+            refs.append(doc["csl"][ident])
+            continue
+        if not isinstance(row.get("title"), str) or not row["title"].strip():
+            raise ValueError(f"Missing title for {ident}")
+        ref = {
+            "id": "crispzot-" + ident,
+            "title": row["title"],
+            "type": mapping["types"].get(row["itemType"], "article"),
+        }
+        for creator in row.get("creators") or []:
+            if not isinstance(creator, dict):
+                continue
+            role = creator.get("creatorType")
+            if role in ("author", "editor", "translator"):
+                ref.setdefault(role, []).append(
+                    {"literal": creator["name"]} if creator.get("name") is not None
+                    else {"family": creator.get("lastName") or "",
+                          "given": creator.get("firstName") or ""}
+                )
+        year = re.search(r"\b[0-9]{4}\b", str(row.get("date")), re.ASCII)
+        if year:
+            ref["issued"] = {"date-parts": [[int(year[0])]]}
+        for source, field in mapping["fields"].items():
+            if row.get(source) is not None:
+                ref[field] = row[source]
+        refs.append(ref)
+    if len(json.dumps(refs, ensure_ascii=False, separators=(",", ":")).encode()) > 1048576:
+        raise ValueError("Select sources within 1 MiB")
+    return refs
+
+
+def select_archive(bundle, output, collection, items):
+    """Keep complete item families and all ancestors of retained memberships."""
+    bundle = bundle.expanduser()
+    doc = unpack(bundle)
+    wanted = {key(k.strip().upper()) for k in items}
+    group = key(collection.strip().upper()) if collection is not None else None
+    doc["records"] = [
+        r for r in doc["records"]
+        if (group is None or group in r["collections"])
+        and (not wanted or r["key"] in wanted)
+    ]
+    selected = {r["key"] for r in doc["records"]}
+    if not selected or not wanted <= selected:
+        raise ValueError("No match for the requested selection")
+    if output is None:
+        return citations(doc)
+    keep = {k for r in doc["records"] for k in r["collections"]}
+    # validate() orders parents before children.
+    for row in reversed(doc["collections"]):
+        if row["key"] in keep and row.get("parent"):
+            keep.add(row["parent"])
+    doc["collections"] = [r for r in doc["collections"] if r["key"] in keep]
+    for table in ("notes", "unresolved", "attachments"):
+        doc[table] = [r for r in doc[table] if r["parentItem"] in selected]
+    children = {r["key"] for r in doc["attachments"]}
+    doc["annotations"] = [r for r in doc["annotations"] if r["parentItem"] in children]
+    for table, keys in (("sha256", children), ("csl", selected)):
+        if table in doc:
+            doc[table] = {k: v for k, v in doc[table].items() if k in keys}
+    target = output.expanduser()
+    with tempfile.NamedTemporaryFile(dir=target.parent) as temp:
+        with zipfile.ZipFile(bundle) as src, zipfile.ZipFile(temp, "w") as dst:
+            for ident, expected in doc["sha256"].items():
+                name = "files/" + ident
+                with src.open(name) as reader, dst.open(name, "w", force_zip64=True) as writer:
+                    if transfer(reader, writer) != expected:
+                        raise ValueError("Source changed during selection")
+            payload = dict(doc)
+            if doc["format"] == FORMAT:
+                for field in CHILDREN:
+                    del payload[field]
+            manifest = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+            if len(manifest) > LIMIT:
+                raise ValueError("Manifest exceeds 64 MiB")
+            dst.writestr("manifest.json", manifest)
+        temp.flush()
+        os.link(temp.name, target)
+    return report(doc)

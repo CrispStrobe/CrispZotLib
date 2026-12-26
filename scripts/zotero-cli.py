@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -193,6 +194,13 @@ def main():
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("smoke")
+    selection = commands.add_parser("select", help="Extract a verified subset or CSL offline")
+    selection.add_argument("archive", type=Path)
+    selection.add_argument("--collection")
+    selection.add_argument("--item", action="append", default=[])
+    mode = selection.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--csl", action="store_true")
     listing = commands.add_parser("list", help="Read saved items in Zotero JSON")
     listing.add_argument(
         "--query", default="", help="Filter by title, creator, DOI or ISBN"
@@ -266,6 +274,18 @@ def main():
     search.add_argument("--limit", type=int, default=10)
     search.add_argument("--start", type=int, default=1)
     args = parser.parse_args()
+    if not 1 <= args.timeout <= 3600:
+        parser.error("Use a timeout of 1–3600 seconds")
+    if args.command == "select":
+        if args.library:
+            parser.error("select operates on archives without --library")
+        import portable_library
+
+        result = portable_library.select_archive(
+            args.archive, args.output, args.collection, args.item
+        )
+        print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        return
     if args.command == "compare":
         if args.library:
             parser.error("compare accepts two ZIP files without --library")
@@ -323,14 +343,14 @@ def main():
         return
     if getattr(args, "collection", None) is not None:
         key = args.collection.strip().upper()
-        if not args.library or not key:
-            parser.error("--collection requires --library and a non-empty key")
+        if not args.library or not re.fullmatch(r"[A-Z0-9]{8}", key):
+            parser.error("--collection requires --library and an eight-character key")
         request["collection"] = key
     if args.command in ("attach", "attachments"):
         if args.key is not None:
             request["key"] = args.key.strip().upper()
-            if not request["key"]:
-                parser.error("Empty item key")
+            if not re.fullmatch(r"[A-Z0-9]{8}", request["key"]):
+                parser.error("Invalid item key")
         if args.command == "attach":
             path = args.file.expanduser().resolve(strict=True)
             if not path.is_file() or path.is_relative_to(args.library.resolve()):

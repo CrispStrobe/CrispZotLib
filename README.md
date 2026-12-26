@@ -129,8 +129,45 @@ for citations that must link back to that desktop profile.
 
 ## Run Zotero without a desktop
 
-Build once with `npm ci && npm run build`. Both launchers use the official
+Build once with `npm ci && npm run build`. The launchers use the official
 Zotero executable. Tested with Zotero 11 on Linux x86-64.
+
+### One command set for Python, TypeScript and Dart
+
+Use any of these prefixes with the commands below. Put global options before
+the command. All three use the same plugin driver for Zotero operations.
+
+| Entry point                     | Runtime                                                            |
+| ------------------------------- | ------------------------------------------------------------------ |
+| `python3 scripts/zotero-cli.py` | Python 3.10+ standard library, streaming archive I/O               |
+| `node scripts/zotero-cli.mjs`   | Node 24.2+ with npm dependencies, native TypeScript archive module |
+| `dart scripts/zotero-cli.dart`  | Dart 3 with the Node host above, no Python                         |
+
+The Dart entry point forwards arguments and streams without a shell. Dart
+callers can also import `ZoteroClient` and use `runJson` or `stream`. For
+standalone Dart archive processing without Node, use the
+[CrispOffice library engine](https://github.com/CrispStrobe/CrispOffice/blob/main/docs/zotero-support.md).
+The Node host and native Dart engine limit archives to 256 MiB and 50,000
+stored files. Use the Python host for larger libraries. All limit the
+manifest to 64 MiB.
+
+```sh
+node scripts/zotero-cli.mjs --library research export research.zip
+dart scripts/zotero-cli.dart verify research.zip
+python3 scripts/zotero-cli.py select research.zip --collection ABCD2345 --output selected.zip
+node scripts/zotero-cli.mjs select selected.zip --item EFGH2345 --csl > references.json
+dart scripts/zotero-cli.dart compare research.zip selected.zip
+dart scripts/zotero-cli.dart --library restored restore selected.zip
+```
+
+`select` verifies the entire input offline. Repeat `--item` for several keys.
+A collection filter uses direct members. The ZIP retains all their memberships,
+ancestor collections, files, unresolved links, notes and PDF annotations. A
+missing requested item fails the selection. CSL uses embedded Zotero metadata
+when available and local IDs for older records. Select up to 500 citations
+within 1 MiB. Run `python3 test/cli_parity_test.py` locally on Linux with
+all three runtimes to exercise the driver contract and ZIP round trips using
+a mock process. This does not start Zotero or require a network connection.
 
 ### Node launcher
 
@@ -165,9 +202,7 @@ The same storage, duplicate and membership rules below apply to both launchers.
 
 ### Python launcher
 
-Python 3.10+ (standard library only) supports these commands and also manages
-streaming ZIP export and verified restore. Use the
-same `csl` command with either launcher for identical reference metadata.
+Use the same `csl` command with any launcher for identical reference metadata.
 
 ```sh
 export ZOTERO_BIN=/path/to/zotero
@@ -265,8 +300,7 @@ Close Zotero before relocating the entire managed directory.
 
 ### Verify an archive offline
 
-Only Python 3.10+ and the two Python scripts are needed. Both commands stream
-the archive without extracting files, starting Zotero or making requests.
+The Python examples stream the archive without extracting files, starting Zotero or making requests. Node and Dart also support these commands offline.
 
 ```sh
 python3 scripts/zotero-cli.py verify research.zip

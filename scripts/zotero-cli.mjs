@@ -1,5 +1,12 @@
 #!/usr/bin/env node
 // Node host for the same disposable XPI driver as the Python CLI.
+import {
+  inspect,
+  compare,
+  restore,
+  pack,
+  selectArchive,
+} from "./portable-library.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { tmpdir } from "node:os";
@@ -91,7 +98,9 @@ function prepareWrite(command, extra, values, request) {
   if (command === "import") {
     if (values["add-existing"] && !request.collection)
       throw new Error("--add-existing requires --collection");
-    request.deduplicate = true;
+    if (!values.library && request.collection)
+      throw new Error("--collection requires --library");
+    request.deduplicate = !!values.library;
     request.dryRun = !!values["dry-run"];
     request.addExisting = !!values["add-existing"];
     request.records = catalogRecords(
@@ -123,7 +132,18 @@ async function initialize(directory, work, parsed) {
   try {
     fs.mkdirSync(data, { mode: 0o700 });
     fs.writeFileSync(marker, "CrispZotLib v1\n", { flag: "wx", mode: 0o600 });
-    const result = await launch(work, data, parsed);
+    let result;
+    if (parsed.request.command === "restore") {
+      const invoke = async (request) => {
+        const profile = fs.mkdtempSync(path.join(work, "run-"));
+        return JSON.parse(await launch(profile, data, { ...parsed, request }));
+      };
+      result = JSON.stringify(
+        await restore(parsed.extra[0], data, invoke),
+        null,
+        2,
+      );
+    } else result = await launch(work, data, parsed);
     if (!fs.lstatSync(path.join(data, "zotero.sqlite")).isFile())
       throw new Error("Missing Zotero database");
     fs.mkdirSync(target, { mode: 0o700 });
@@ -142,9 +162,14 @@ async function initialize(directory, work, parsed) {
 }
 
 export function parse(argv) {
-  const global = ["library", "xpi", "zotero", "timeout"];
+  const global = ["library", "xpi", "zotero", "timeout", "verbose"];
   const fields = ["title", "author", "isbn", "set", "from", "until", "schema"];
   const flags = {
+    select: ["collection", "item", "output", "csl"],
+    verify: [],
+    compare: [],
+    export: ["include-linked"],
+    restore: [],
     smoke: [],
     collections: [],
     "create-collection": [],
@@ -170,7 +195,15 @@ export function parse(argv) {
     [...global, ...Object.values(flags).flat()].map((name) => [
       name,
       {
-        type: ["link", "dry-run", "add-existing"].includes(name)
+        multiple: name === "item",
+        type: [
+          "csl",
+          "verbose",
+          "include-linked",
+          "link",
+          "dry-run",
+          "add-existing",
+        ].includes(name)
           ? "boolean"
           : "string",
       },
@@ -183,25 +216,39 @@ export function parse(argv) {
   if (
     !Object.hasOwn(flags, command) ||
     extra.length !==
-      (command === "attach"
+      (["attach", "compare"].includes(command)
         ? 2
-        : ["resolve", "import", "create-collection"].includes(command)
+        : [
+              "select",
+              "resolve",
+              "import",
+              "create-collection",
+              "verify",
+              "export",
+              "restore",
+            ].includes(command)
           ? 1
           : 0)
   )
     throw new Error(
-      "Usage: node scripts/zotero-cli.mjs smoke | search --endpoint NAME | resolve IDENTIFIER | --library DIR list|csl|collections|attachments|create-collection NAME|import FILE|attach KEY FILE",
+      "Usage: node scripts/zotero-cli.mjs smoke | search --endpoint NAME | resolve IDENTIFIER | --library DIR list|csl|collections|attachments|create-collection NAME|import FILE|attach KEY FILE|export ZIP|restore ZIP | verify ZIP | compare BEFORE AFTER | select ZIP [--item KEY] [--collection KEY] (--output ZIP | --csl)",
     );
+  if (values.library !== undefined && !values.library.trim())
+    throw new Error("Missing library path");
   const managed = [
     "list",
     "csl",
     "collections",
     "attachments",
     "create-collection",
-    "import",
+    "export",
+    "restore",
     "attach",
   ].includes(command);
-  if (managed ? !values.library : values.library !== undefined)
+  if (
+    !["verify", "import"].includes(command) &&
+    (managed ? !values.library : values.library !== undefined)
+  )
     throw new Error("Use --library only for managed libraries");
   for (const name of Object.keys(values))
     if (!global.includes(name) && !flags[command].includes(name))
@@ -252,7 +299,7 @@ export function parse(argv) {
   const timeout = Number(values.timeout ?? 90);
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 3600)
     throw new Error("Use a timeout of 1–3600 seconds");
-  return { values, request, timeout };
+  return { values, request, timeout, extra };
 }
 
 async function launch(work, data, { values, request, timeout }) {
@@ -300,10 +347,16 @@ async function launch(work, data, { values, request, timeout }) {
   fs.writeFileSync(path.join(profile, "request.json"), JSON.stringify(request));
   const child = spawn(
     values.zotero ?? process.env.ZOTERO_BIN ?? "zotero",
-    ["-no-remote", "-profile", profile, "-headless"],
+    [
+      "-no-remote",
+      "-profile",
+      profile,
+      "-headless",
+      ...(values.verbose ? ["-debug-text"] : []),
+    ],
     {
       env: { ...process.env, HOME: home, TMPDIR: work, MOZ_HEADLESS: "1" },
-      stdio: "ignore",
+      stdio: values.verbose ? ["ignore", 2, 2] : "ignore",
       detached: true,
     },
   );
@@ -340,15 +393,48 @@ async function launch(work, data, { values, request, timeout }) {
 }
 
 export async function main(argv) {
+  if (argv.length === 1 && ["--help", "-h"].includes(argv[0])) {
+    return [
+      "Use node scripts/zotero-cli.mjs or dart scripts/zotero-cli.dart with these arguments",
+      "  [--zotero BIN] [--xpi FILE] [--timeout SECONDS] [--verbose]",
+      "  smoke | search --endpoint NAME [--protocol sru|oai|ixtheo] | resolve IDENTIFIER",
+      "  [--library DIR] import FILE [--dry-run] [--collection KEY] [--add-existing]",
+      "  --library DIR list|collections|csl|attachments|create-collection NAME|attach KEY FILE",
+      "  --library DIR export ZIP [--include-linked] | --library NEW_DIR restore ZIP",
+      "  [--library DIR] verify ZIP | compare BEFORE AFTER",
+      "  select ZIP [--item KEY]... [--collection KEY] (--output ZIP | --csl)",
+      "",
+    ].join("\n");
+  }
   const parsed = parse(argv);
   const work = fs.mkdtempSync(path.join(tmpdir(), "crispzot-node-"));
   let lock;
   try {
     const { library } = parsed.values;
+    if (parsed.request.command === "select") {
+      const { output, csl, item } = parsed.values;
+      if (!!output === !!csl) throw new Error("Choose --output or --csl");
+      return JSON.stringify(
+        await selectArchive(
+          parsed.extra[0],
+          output,
+          parsed.request.collection,
+          item,
+        ),
+      );
+    }
+    if (parsed.request.command === "compare")
+      return JSON.stringify(compare(...parsed.extra), null, 2);
+    if (
+      parsed.request.command === "restore" &&
+      fs.lstatSync(library, { throwIfNoEntry: false })
+    )
+      throw new Error("Restore requires a new library directory");
     if (library) {
       const { command, dryRun, collection } = parsed.request;
       if (
-        (command === "create-collection" ||
+        (command === "restore" ||
+          command === "create-collection" ||
           (command === "import" && !dryRun && !collection)) &&
         !fs.lstatSync(library, { throwIfNoEntry: false })
       ) {
@@ -358,7 +444,21 @@ export async function main(argv) {
       }
       lock = lockLibrary(library);
     }
-    return await launch(work, lock?.data, parsed);
+    if (parsed.request.command === "verify")
+      return JSON.stringify(inspect(parsed.extra[0], lock?.data), null, 2);
+    const output = await launch(work, lock?.data, parsed);
+    if (parsed.request.command === "export")
+      return JSON.stringify(
+        await pack(
+          lock.data,
+          parsed.extra[0],
+          JSON.parse(output),
+          parsed.values["include-linked"],
+        ),
+        null,
+        2,
+      );
+    return output;
   } finally {
     lock?.close();
     fs.rmSync(work, { recursive: true, force: true });

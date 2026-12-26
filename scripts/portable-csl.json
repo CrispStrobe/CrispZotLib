@@ -1,0 +1,28 @@
+{
+  "types": {
+    "bookSection": "chapter",
+    "journalArticle": "article-journal",
+    "conferencePaper": "paper-conference",
+    "webpage": "webpage",
+    "book": "book",
+    "report": "report",
+    "thesis": "thesis",
+    "newspaperArticle": "article-newspaper",
+    "magazineArticle": "article-magazine"
+  },
+  "fields": {
+    "DOI": "DOI",
+    "ISBN": "ISBN",
+    "ISSN": "ISSN",
+    "publisher": "publisher",
+    "volume": "volume",
+    "issue": "issue",
+    "edition": "edition",
+    "language": "language",
+    "bookTitle": "container-title",
+    "publicationTitle": "container-title",
+    "place": "publisher-place",
+    "pages": "page",
+    "url": "URL"
+  }
+}

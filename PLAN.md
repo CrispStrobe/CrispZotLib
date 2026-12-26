@@ -34,6 +34,9 @@ Repos (siblings under `~/code`):
 - [x] CLI-14 — Verify portable ZIPs and optionally compare stored library files without launching Zotero. Validate CSL identities and order nested collections in linear time.
 - [x] CLI-15 — Add an offline comparison of two manifests with per-key metadata and membership differences.
 
+- [x] CLI-16 — Align the Python, TypeScript and Dart commands, ZIP v1/v2 readback, offline selection, native CSL and fallback references. Exercise the process contract locally with a mock driver.
+- [ ] CLI-17 — Extend CLI-13 with cross-host live restores into isolated Zotero profiles and compare regenerated citation identities. Check the Dart client against desktop builds.
+
 ## Phase 0 — Baseline (DONE)
 
 - [x] Full code audit (2 deep passes) — findings captured below.
